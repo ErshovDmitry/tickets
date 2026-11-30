@@ -16,6 +16,7 @@ import (
 // cwd argument, so ErrInvalidDir + "path does not exist" is stable
 // (os.Chdir is NOT used — it would break parallel tests).
 func TestResolveFlagDir(t *testing.T) {
+	withConfigDir(t) // CR5: never read the real ~/.config registry
 	root := t.TempDir()
 	tickets := mkdirTemp(t, filepath.Join(root, "tickets"))
 	file := filepath.Join(root, "plain.txt")
@@ -59,6 +60,7 @@ func TestResolveFlagDir(t *testing.T) {
 // scan (T-0057 hub decision #2). scanT sits at <root>/tickets, cwd deep
 // inside the tree so the scan would find it if asked.
 func TestResolvePrecedence(t *testing.T) {
+	withConfigDir(t) // CR5: never read the real ~/.config registry
 	root := t.TempDir()
 	flagT := mkdirTemp(t, filepath.Join(root, "flag"))
 	envT := mkdirTemp(t, filepath.Join(root, "env"))

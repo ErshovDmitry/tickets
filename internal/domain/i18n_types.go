@@ -161,6 +161,46 @@ type dict struct {
 	errWriteEmptyComment       string // no placeholders (empty comment payload)
 	errWritePayloadHeading     string // 1 %d: offending payload line number
 	errWriteSectionNotEditable string // 2 %s: offending name, editable token list
+
+	// T-0249: project registry messages (registry config errors, store
+	// diagnostics, scope-flag and --project refusals, table labels). Runtime
+	// access lives in i18n_registry_messages.go via getDict.
+	errRegistryBadVersion         string // 1 %d: the version found in the file
+	errRegistryProjectsMissing    string // no placeholders
+	errRegistryProjectsNull       string // no placeholders
+	errRegistryProjectsNotArray   string // no placeholders
+	errRegistryUnknownField       string // 1 %s: the offending field name
+	errRegistryTrailingJSON       string // no placeholders
+	errRegistryInvalidName        string // 1 %s: the offending project name
+	errRegistryNameNewline        string // 1 %s: the offending project name
+	errRegistryReservedName       string // 1 %s: the reserved name
+	errRegistryDuplicateName      string // 1 %s: the duplicated name
+	errRegistryDuplicatePath      string // 1 %s: the duplicated path
+	errRegistryPathRelative       string // 1 %s: the relative path
+	errRegistryDescriptionNewline string // 1 %s: the offending description
+	errRegistryRead               string // 1 %s: path, 1 %v: cause
+	errRegistryAmbiguousMatch     string // 1 %s: the ambiguous path
+	warnProjectStale              string // 2 %s: project name, project path
+	warnRegistryBroken            string // 1 %s: registry config path
+	errUserConfigDir              string // 1 %v: cause
+	errScopeFlagsConflict         string // no placeholders
+	errFlagRepeated               string // 1 %s: the repeated flag
+	errStoreNameEmpty             string // no placeholders
+	errStoreNameDuplicate         string // 1 %s: the repeated store name
+	errStoreNameUnknown           string // 1 %s: the unknown store name
+	errMultiListJSON              string // no placeholders
+	warnStoreUnavailable          string // 1 %s: the unavailable store name
+	errProjectFlagGlued           string // no placeholders
+	errProjectUnknown             string // 1 %s: the unknown project name
+	errProjectStale               string // 2 %s: the stale project name and its path
+	hdrProject                    string // no placeholders (table header)
+	hdrPath                       string // no placeholders (table header)
+	hdrExists                     string // no placeholders (table header)
+	hdrTickets                    string // no placeholders (table header)
+	hdrStale                      string // no placeholders (table header)
+	hdrDescription                string // no placeholders (table header)
+	hdrStore                      string // no placeholders (table header)
+	storesLine                    string // 3 %s: selected project, tier, path
 }
 
 // Init error classes returned (wrapped) by loadFromFS and stored by the

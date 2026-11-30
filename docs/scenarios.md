@@ -37,6 +37,43 @@ Behaviour worth knowing:
 
 Command syntax and example output: [usage.md](usage.md).
 
+## Project registry and the general store
+
+The registry (`ticket.json`) and the built-in general store are described in [installation.md](installation.md) and [configuration.md](configuration.md). A typical setup: register every active project, keep cross-project notes in `general`.
+
+```bash
+# write the registry by hand, once (Linux example)
+mkdir -p ~/.config/ticket
+cat > ~/.config/ticket/ticket.json <<'EOF'
+{
+  "version": 1,
+  "projects": [
+    { "name": "alpha", "path": "/home/user/work/alpha/tickets" },
+    { "name": "beta",  "path": "/home/user/work/beta/tickets" }
+  ]
+}
+EOF
+
+# create the general store, once — explicit, never automatic
+ticket -C ~/.config/ticket/tickets init
+```
+
+From then on, from ANY current directory:
+
+```bash
+ticket projects                 # inventory: general first, then the registry order
+ticket stores                   # which store the current directory resolves to, and why (tier)
+ticket list --all-projects      # general + every project, STORE column, numbers not deduplicated
+ticket list --stores general    # one store, still multi-store format
+ticket show 7 --project beta    # read a ticket from another project's store
+```
+
+Working rules:
+
+- The registry tier only ADDS resolution from inside a project tree whose store was not found by the upward scan; `-C`, `TICKETS_DIR` and the scan always win. The general store is never a fallback — access it explicitly.
+- Mutations stay single-store: `ticket set`/`edit`/`comment`/`section set`/`archive`/`delete` take no store selector. Run them from inside the project (the registry tier resolves it) or pass the store explicitly: `ticket -C ~/.config/ticket/tickets set 7 done "fixed"`.
+- A project that moved is reported as `stale=yes` by `ticket projects` and refused with a moved/deleted diagnostic by `show --project` — fix the path in `ticket.json` by hand; nothing is auto-corrected.
+
 ## Archive workflow
 
 Closed tickets pile up; move them out of the active listing without losing anything.

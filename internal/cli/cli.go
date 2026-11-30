@@ -6,14 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"ticket/internal/domain"
-	"ticket/internal/paths"
-	"ticket/internal/store"
 )
 
 // Run extracts a leading global tickets-dir flag, then dispatches args[0] to the command handler and returns the process
@@ -38,8 +34,9 @@ import (
 // of `new`; T-0040 added lang to cmdList for i18n noTickets/warnings),
 // and so does cmdArchive since T-0080. st is built
 // here from the tickets dir resolved ONCE, who is the resolved user
-// (TICKET_WHO → USER → USERNAME → agent) and project is
-// filepath.Base(filepath.Dir(dir)).
+// (TICKET_WHO → USER → USERNAME → agent) and project is the uniform
+// store attribution computed by paths.ResolveStore (general store name,
+// registry entry name, or the legacy parent-dir basename).
 
 // extractGlobalFlags scans args for the LEADING global flags and returns the
 // tickets dir, the --verbose switch and the remaining (post-flag) args. The
@@ -177,6 +174,23 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 			return exitError
 		}
 		return cmdUpdateCheck(lang, version, stdout, stderr)
+	case "projects", "stores":
+		// T-0249: registry inventory and store diagnostics. Routed here, NOT
+		// via runLogged/dispatch (the update-check precedent): those resolve
+		// a tickets dir first, while projects/stores must work from an
+		// unresolvable cwd. Output is localized, so the case sits after i18n
+		// init and lang resolution, beside update-check.
+		if len(args) > 1 {
+			if args[1] == "-h" || args[1] == "--help" {
+				return printUsage(stdout, stderr, lang)
+			}
+			printUsage(stdout, stderr, lang)
+			return exitError
+		}
+		if cmd == "projects" {
+			return cmdProjects(lang, stdout, stderr)
+		}
+		return cmdStores(env, flagDir, lang, stdout, stderr)
 	case "new", "list", "show", "set", "archive", "recover", "delete", "normalize", "edit", "comment", "section":
 		// Subcommand help interception (T-0041): -h/--help as the FIRST
 		// argument is never a valid positional (new: title; show/set/archive/
@@ -195,105 +209,4 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 		printUsage(stdout, stderr, lang)
 		return exitError
 	}
-}
-
-// runLogged runs one scoped command with its own logger: the logger opens
-// first, the command lifecycle is logged around the dispatch, and a close
-// error is reported after the command output without changing the exit code.
-// The logger stays off unless --verbose or a non-empty TICKET_LOG is present.
-func runLogged(cmd string, args []string, env map[string]string, lang domain.Lang, flagDir string, verbose bool, stdout, stderr io.Writer) int {
-	lg, closeLog, err := newLoggerFn(stderr, env, verbose)
-	if err != nil {
-		_, _ = io.WriteString(stderr, err.Error()+"\n")
-		return exitError
-	}
-	defer func() {
-		if cerr := closeLog(); cerr != nil {
-			_, _ = io.WriteString(stderr, cerr.Error()+"\n")
-		}
-	}()
-	lg.Info("command.start", "command", cmd)
-	return dispatch(cmd, args, env, lang, flagDir, lg, stdout, stderr)
-}
-
-// dispatch resolves the tickets dir once using flag, environment, then cwd.
-// lang is passed to handlers that print usage or i18n messages
-// (new/show/set/list/archive).
-func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang, flagDir string, lg *slog.Logger, stdout, stderr io.Writer) int {
-	// Getwd/Executable failures are handled by paths.Resolve input checks.
-	cwd, _ := os.Getwd()
-	src := paths.Source(env, flagDir)
-	dir, err := paths.Resolve(env, cwd, flagDir)
-	if err != nil {
-		lg.Error("dir.resolve.fail", "source", src)
-		fmt.Fprintln(stderr, err)
-		return exitError
-	}
-	lg.Debug("dir.resolve", "source", src, "dir", dir)
-	// The normalize command parses its own arguments here, before the store is opened:
-	// --dry-run must not take the write probe (it also works on a read-only
-	// tickets dir), so the parse result decides which Store to open. This is
-	// the only parse site — cmdNormalize receives the flags, never the args.
-	var nf normalizeFlags
-	if cmd == "normalize" {
-		var msg string
-		if nf, msg = parseNormalizeFlags(args, lang); msg != "" {
-			fmt.Fprintln(stderr, msg)
-			return exitError
-		}
-	}
-	// Only mutating commands open the Store writable (write probe); list/show
-	// and normalize --dry-run use NewReadOnly.
-	var st *store.Store
-	if cmd == "new" || cmd == "set" || cmd == "archive" || cmd == "recover" || cmd == "delete" || cmd == "edit" || cmd == "comment" || cmd == "section" || cmd == "normalize" && !nf.dryRun {
-		st, err = store.New(dir, store.WithLogger(lg))
-	} else { // list, show, normalize --dry-run
-		st, err = store.NewReadOnly(dir, store.WithLogger(lg))
-	}
-	if err != nil {
-		lg.Error("store.open", "dir", dir)
-		// store errors are user-facing and self-prefixed ("store: ...");
-		// adding die()'s "ticket: " here would double-prefix (wave-1 #1).
-		fmt.Fprintln(stderr, err)
-		return exitError
-	}
-	who := whoFrom(env)
-	// T-0065: defense-in-depth. Reject CR/LF in TICKET_WHO/USER before
-	// dispatching the command — the store also guards (it's the truth),
-	// but a localized message is friendlier than the store's
-	// "store: journal who must not contain a line break" line. cmdSet
-	// and cmdArchive re-validate the comment and the merged `who` per
-	// the same contract.
-	if strings.ContainsAny(who, "\r\n") {
-		fmt.Fprintln(stderr, domain.ErrJournalNewline(lang))
-		return exitError
-	}
-	project := filepath.Base(filepath.Dir(dir))
-	var code int
-	switch cmd {
-	case "new":
-		code = cmdNew(st, args, who, project, lang, stdout, stderr)
-	case "list":
-		code = cmdList(st, args, who, project, lang, stdout, stderr)
-	case "show":
-		code = cmdShow(st, args, who, project, lang, stdout, stderr)
-	case "set":
-		code = cmdSet(st, args, who, project, lang, stdout, stderr)
-	case "recover":
-		code = cmdRecover(st, args, who, project, lang, stdout, stderr)
-	case "delete":
-		code = cmdDelete(st, args, who, project, lang, stdout, stderr)
-	case "edit":
-		code = cmdEdit(st, args, who, project, lang, stdout, stderr)
-	case "comment":
-		code = cmdComment(st, args, who, project, lang, stdout, stderr)
-	case "section":
-		code = cmdSection(st, args, who, project, lang, stdout, stderr)
-	case "normalize":
-		code = cmdNormalize(st, nf, lang, stdout, stderr)
-	default: // "archive"
-		code = cmdArchive(st, args, who, project, lang, stdout, stderr)
-	}
-	lg.Info("command.done", "command", cmd, "code", code)
-	return code
 }

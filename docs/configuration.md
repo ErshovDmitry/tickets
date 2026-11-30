@@ -46,7 +46,7 @@ The `ticket: open log file ...:` prefix is hardcoded English wrapped around the 
 |-------|-------|------------|--------------|
 | `command.start` | info | `command` | each logged command, before the tickets dir is resolved |
 | `command.done` | info | `command`, `code` | after the command handler returns; NOT emitted when the run aborts before the handler (tickets-dir resolution, store open, journal `who` check) |
-| `dir.resolve` | debug | `source`, `dir` | tickets dir resolved (`source` is `--tickets-dir`, `TICKETS_DIR` or `scan`) |
+| `dir.resolve` | debug | `source`, `dir` | tickets dir resolved (`source` is `--tickets-dir`, `TICKETS_DIR`, `scan` or `registry`) |
 | `dir.resolve.fail` | error | `source` | tickets-dir resolution failed |
 | `store.open` | error | `dir` | the store failed to open |
 | `store.read.warning` | warn | `path`, `reason` | one record per parse warning surfaced by `new`/`list`/`set`/`archive`/`normalize`/`edit` |
@@ -101,6 +101,38 @@ TICKET_LANG=en ticket --verbose list
 # records appended to a file (TICKET_LOG wins over --verbose, so the flag can be omitted)
 TICKET_LOG=$HOME/ticket.log ticket list
 ```
+
+## Project registry (`ticket.json`)
+
+The registry is a JSON file the CLI only reads — never writes. Location: `os.UserConfigDir()/ticket/ticket.json` (Linux `~/.config/ticket/ticket.json`, macOS `~/Library/Application Support/ticket/ticket.json`, Windows `%APPDATA%\ticket\ticket.json` — see [installation.md](installation.md)). The built-in **general store** sits next to it at `os.UserConfigDir()/ticket/tickets/` under the reserved project name `general`; it is never selected implicitly (no fallback, no auto-init).
+
+Schema version 1:
+
+```json
+{
+  "version": 1,
+  "projects": [
+    {
+      "name": "alpha",
+      "path": "/home/alice/work/alpha/tickets",
+      "description": "Alpha tracker"
+    }
+  ]
+}
+```
+
+`path` is the full absolute path to the tickets directory itself, not the project root. Loading is strict:
+
+- `version` (must be `1`) and `projects` are required. An absent `projects` key, an explicit `null` and a non-array are configuration errors; `[]` is an empty registry. Unknown fields and trailing JSON after the object are rejected.
+- `name`: non-empty after trimming surrounding whitespace, no CR/LF and no comma; names are case-sensitive and TrimSpace-normalized on load (the normalized value is used for matching and output). `general` is reserved. Duplicate names and two names mapping to the same physical directory (`sameDir`) are configuration errors, and a `projects` entry pointing at the built-in general store is rejected the same way.
+- `path`: non-empty and absolute (`filepath.IsAbs`). There is no tilde or environment-variable expansion and no automatic cleaning — the path is stored verbatim.
+- `description`: optional, but no CR/LF.
+
+An absent registry file is an empty registry, not an error. A registry the CLI cannot read or that violates the schema is a configuration error: inventory commands (`projects`, `stores`, `list --all-projects`/`--stores`, `show --project`) fail with a localized exit 1; during ordinary resolution the registry tier degrades to the pre-registry "cannot locate tickets dir" error plus a stderr warning, and an already-resolved explicit/scan store is never replaced — only its attribution falls back to the legacy name with a stderr warning. If `os.UserConfigDir` itself fails (no `%AppData%`/`$HOME`), the registry is unavailable and the general store reports `exists=no`: the same degrade rules apply, and nothing is auto-created.
+
+On Windows the registry and the general store follow `os.UserConfigDir()` and therefore live under `%APPDATA%` (roaming); the update-check cache continues to use `os.UserCacheDir()` under `%LOCALAPPDATA%` and does not move.
+
+**Stale and moved projects.** `ticket projects` and `ticket stores` stat every path: a missing or non-directory path is shown as `exists=no` with the ticket count `-`. For registry entries only, that also sets `stale=yes` and prints a localized "project moved or deleted" diagnostic naming the project and its path — diagnostics only, never an automatic fix. The built-in general store is exempt: `exists=no` before `init` is normal and it is never reported as stale. If the resolver's registry tier picks an entry whose path is stale, the command fails (exit 1) with that diagnostic; the resolver does not keep walking to farther ancestors.
 
 ## Flag precedence
 

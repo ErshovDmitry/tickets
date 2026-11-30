@@ -63,14 +63,16 @@ Parse warnings from `list` and `normalize` are printed to stderr; both commands 
 Command shapes at a glance:
 
 - `ticket new "<brief>" [-t BUG|OPS|TD|ENH] [-p low|normal|high] [-d "<details>"] [-w who] [-P <project>]`
-- `ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <project>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json]`
-- `ticket show <number|filename>`
+- `ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <project>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json] [--all-projects | --stores <name,name>]`
+- `ticket show <number|filename> [--section <name>] [--json] [--project <name>]`
 - `ticket set <number> <status> ["comment"]`
 - `ticket edit <number> [--title <title>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--project <project>]`
 - `ticket archive [<number>]`
 - `ticket recover <number> <new-file> [--yes]`
 - `ticket delete <number|filename> [--yes] [--force]`
 - `ticket normalize [-P <project>] [--dry-run]`
+- `ticket projects`
+- `ticket stores`
 - `ticket version`
 
 Environment variables (`TICKETS_DIR`, `TICKET_WHO`, `TICKET_LANG`, `TICKET_LOCK_TIMEOUT`, `TICKET_LOG`) and the global `-C` / `--tickets-dir` flag: [configuration.md](configuration.md).
@@ -132,6 +134,35 @@ T-0003  open     BUG: Cross-project entry
 ```
 
 `ticket list deleted` prints the deleted tickets the same way, with `deleted` in the status column. Duplicate numbers inside `tickets/deleted/` take part in the same duplicate warning (stderr, exit code 0) as everywhere else; `show` answers exit 2 for such a number.
+
+## Projects and stores (`projects`, `stores`, `--all-projects`, `--stores`, `show --project`)
+
+The project registry and the built-in general store are documented in [configuration.md](configuration.md) and [installation.md](installation.md); this section covers the commands that expose them.
+
+### `ticket projects`
+
+Prints the registry inventory as one table with the header `PROJECT PATH EXISTS TICKETS STALE DESCRIPTION`: the built-in `general` store first, then every registry entry in JSON order; stale entries are never hidden. `EXISTS` is `yes`/`no` (a missing or non-directory path is `no`), `TICKETS` is the count of parsed tickets across main, archive and deleted (`-` when the store does not exist), `STALE` is `yes` only for registry entries whose path is missing — the built-in general store legitimately does not exist before `init` and is never stale. Exit 0 even with missing/stale entries; exit 1 on a usage, configuration or registry read error.
+
+### `ticket stores`
+
+Prints the selected-store diagnostics: the line `selected=<project|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->`, then the same inventory table as `projects`. An ordinary store that could not be resolved is diagnostics (`tier=none`), not an error: exit 0. Exit 1 on a usage/config error, a broken registry or an explicit `-C`/`TICKETS_DIR` path failure.
+
+### Multi-store list: `--all-projects` and `--stores`
+
+`--all-projects` lists the built-in general store first, then every registry project in JSON order. `--stores a,b` lists only the named stores (general and/or registry entries) in the given order; empty, repeated and unknown names are an error (exit 1) before any output. The two flags are mutually exclusive and never repeat, and they REPLACE `-C`/`$TICKETS_DIR`/the upward scan — the current store is not added. Both commands work from any current directory, including one where no store resolves. A single name (`--stores a`) is still multi-store mode.
+
+In multi-store mode every row carries the STORE column — always, even when only one store is listed:
+
+```text
+T-0001  general     open     BUG: Export fails on large files
+T-0001  alpha       wip      TD: Cross-project entry
+```
+
+STORE is the resolved store name (`general`, the registry name, or the legacy basename for an unregistered store) — NOT the ticket's own `Project` field, which can differ when the ticket was created with `-P`. Numbers are never sorted globally and never deduplicated: the same `T-0001` in two stores is two rows, not a conflict. The status/type/priority/`-P` filters apply inside each store with their usual semantics. `--json` cannot be combined with `--all-projects`/`--stores` (exit 1 — the six-field DTO is not extended silently); an unavailable store is a stderr warning and a skip, with the remaining stores printed and exit 0. Duplicate/parse warnings are prefixed with the store name (`[alpha] ...`) in multi-store mode only. An empty result prints the usual `No tickets (...)` line with the active filters.
+
+### `show N --project <name>`
+
+`--project <name>` selects the store — the built-in `general` or a registry entry — and then runs the ordinary `show` against it, so it works from a foreign current directory and composes with `--section`/`--json`. Only the split `--project name` form is accepted; the glued `--project=name` form is refused (exit 1), as are a repeated flag and a missing value. An unknown name, or a project whose path is stale (moved/deleted), is exit 1; a duplicate number inside the selected store keeps the ordinary exit 2. `--project` is a store selector and nothing else: `-P` stays the filter/metadata flag and never selects a store. The mutation commands (`set`, `edit`, `comment`, `section set`, `archive`, `delete`) take no store selector — use an explicit `-C` for a single-store mutation.
 
 ## Reading one ticket (`show --section`, `show --json`)
 
@@ -196,7 +227,7 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       @ without a path is an error: no ticket is created, the message is localized;
       the content is copied byte for byte, an empty file or stdin gives an empty Details value — the ticket then shows the Details format block (the same as -d ""); there is no size limit;
       Details format — a numbered list, one item per line: N. <what> — <file:line>; <fix>
-  ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <project>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json]
+  ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <project>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json] [--all-projects | --stores <name,name>]
       list tickets; default active (= open + wip);
       archive — closed tickets moved into the archive;
       deleted — soft-deleted tickets in tickets/deleted/; every other mode (active/open/wip/done/closed/archive/all) hides them and all still covers the main directory only;
@@ -204,12 +235,19 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       --type/--priority filter by type and priority (exact match, case-sensitive), combined with the status and -P filters by AND;
       an invalid --type/--priority value is an error (exit 1)
       project column shown when output tickets have differing projects;
-      --json outputs a JSON array (6 fields: number, status, type, priority, title, created); empty = []
-  ticket show <number|filename> [--section <name>] [--json]
+      --json outputs a JSON array (6 fields: number, status, type, priority, title, created); empty = [];
+      --all-projects — the combined listing: the built-in general store, then every registry project (JSON order);
+      --stores a,b — only the named stores in the given order; empty, repeated and unknown names are an error (exit 1) before any output;
+      the flags are mutually exclusive and never repeat; they REPLACE -C/$TICKETS_DIR/the upward scan, they do not add the current store;
+      in multi-store mode every row carries the STORE column (the resolved store name, not the ticket's Project field); numbers are never sorted globally or deduplicated;
+      --json cannot be combined with --all-projects/--stores (exit 1); an unavailable store is a stderr warning and a skip (exit 0)
+  ticket show <number|filename> [--section <name>] [--json] [--project <name>]
       show a ticket (the archive and deleted/ are searched too); a duplicate number is exit 2 with every conflicting path
       --section prints only the section body without the header (empty or missing section: exit 0, empty stdout; unknown name: exit 1)
       --json prints one JSON document: number, status, type, priority, project, title, summary, created, who, details, user_comments, comments, journal[], unknown, unknown_encoding, warnings[]; status comes from the file name
-      the modes are mutually exclusive; diagnostics go to stderr only; extra positional args: warning (exit 0) in plain, error (exit 1) in --section/--json
+      the modes are mutually exclusive; diagnostics go to stderr only; extra positional args: warning (exit 0) in plain, error (exit 1) in --section/--json;
+      --project <name> selects the store (general or a registry entry) and works from any current directory; only the split "--project name" form, the "--project=name" form is refused;
+      an unknown or moved/deleted project, a missing value or a repeated flag is exit 1; -P stays the filter/metadata flag and never selects a store
   ticket set <number> <status> ["comment"]
       change the status (renames the file itself and appends a line to the ticket journal);
       re-setting the same status with a comment appends a journal entry
@@ -276,6 +314,12 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       deleted tickets are rewritten in place too (walk order: main, then archive, then deleted)
   ticket update-check
       newer release on GitHub? (explicit; never automatic); per-user cache (24 h), 1 h backoff; offline-safe: failure never blocks other commands
+  ticket projects
+      the project registry: the PROJECT PATH EXISTS TICKETS STALE DESCRIPTION table (general first, then JSON order; stale entries are never hidden);
+      a missing/moved project is diagnostics, not an error (exit 0); a broken registry is a localized error (exit 1)
+  ticket stores
+      the selected-store diagnostics: the line selected=<project|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->,
+      then general and the registry entries with exists/stale; an unresolved ordinary store is diagnostics (exit 0), not an error
 
 Global flag (before the command, every command):
   -C <path>, --tickets-dir <path>
@@ -285,7 +329,7 @@ Global flag (before the command, every command):
       accepted only BEFORE the command name; after help/version it is ignored; the glued form --verbose=x is not recognised;
       stdout is never used for log records; init ignores --verbose (no logger is built for init)
 
-Tickets dir discovery (first match wins): -C/--tickets-dir → $TICKETS_DIR → upward scan for tickets/ from the current directory. Exception: init uses <cwd>/tickets without an upward scan.
+Tickets dir discovery (first match wins): -C/--tickets-dir → $TICKETS_DIR → upward scan for tickets/ from the current directory → the project registry (os.UserConfigDir()/ticket/ticket.json). Exception: init uses <cwd>/tickets without an upward scan.
 
 Lock timeout: TICKET_LOCK_TIMEOUT sets how long the .lock may remain without holder progress before ticket returns an error (while the holder keeps working, the wait is extended up to 12× the configured value); the value is a Go duration with a mandatory unit (30s, 2m, 500ms); an empty or invalid value silently falls back to the default; 0 or less means a single attempt with no wait; it applies to new, set, edit and archive.
 

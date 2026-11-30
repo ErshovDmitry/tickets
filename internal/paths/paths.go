@@ -104,18 +104,12 @@ func ResolveInitTarget(env map[string]string, cwd, flagDir string) (string, erro
 	return abs, nil
 }
 
+// Resolve resolves the tickets directory and returns only its path: it is
+// a wrapper over ResolveStore (plan §3). Tier order, error texts, source
+// labels and exit behavior are byte-exact unchanged.
 func Resolve(env map[string]string, cwd, flagDir string) (string, error) {
-	t := sourceTier(env, flagDir)
-	// A tier with a nonempty value is an explicit tier (flag or env); the
-	// scan tier carries an empty value. The label is only diagnostics text
-	// and never decides the branch.
-	if t.value != "" {
-		return resolveExplicit(t.value, t.label)
-	}
-	if d, ok := scanUpward(cwd); ok {
-		return d, nil
-	}
-	return "", notResolved(env, cwd, flagDir)
+	r, err := ResolveStore(env, cwd, flagDir)
+	return r.Dir, err
 }
 func resolveExplicit(value, source string) (string, error) {
 	abs, err := filepath.Abs(value)
