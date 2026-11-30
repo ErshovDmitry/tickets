@@ -34,6 +34,43 @@ ticket list all -P otherproj
 
 Колонка проекта в выводе `ticket list` появляется, только когда проекты в выводе различаются; с фильтром `-P` она исчезает (проект один) — примеры в [usage.md](usage.md).
 
+## Реестр проектов и общий стор
+
+Реестр (`ticket.json`) и встроенный общий стор описаны в [installation.md](installation.md) и [configuration.md](configuration.md). Типовая настройка: зарегистрировать каждый активный проект, а кросс-проектные заметки держать в `general`.
+
+```bash
+# пишем реестр вручную, один раз (пример для Linux)
+mkdir -p ~/.config/ticket
+cat > ~/.config/ticket/ticket.json <<'EOF'
+{
+  "version": 1,
+  "projects": [
+    { "name": "alpha", "path": "/home/user/work/alpha/tickets" },
+    { "name": "beta",  "path": "/home/user/work/beta/tickets" }
+  ]
+}
+EOF
+
+# создаём общий стор, один раз — явно, никогда автоматически
+ticket -C ~/.config/ticket/tickets init
+```
+
+Дальше — из ЛЮБОЙ текущей директории:
+
+```bash
+ticket projects                 # инвентарь: general первой, затем порядок реестра
+ticket stores                   # какой стор резолвится из текущей директории и каким тиром
+ticket list --all-projects      # general + все проекты, колонка STORE, номера не дедуплицируются
+ticket list --stores general    # один стор, но всё равно многосторовый формат
+ticket show 7 --project beta    # прочитать тикет из стора другого проекта
+```
+
+Рабочие правила:
+
+- Тир реестра только ДОБАВЛЯЕТ резолюцию изнутри дерева проекта, чей стор не нашёл восходящий поиск; `-C`, `TICKETS_DIR` и scan всегда выигрывают. Общий стор никогда не fallback — доступ к нему только явный.
+- Мутации остаются односторовыми: `ticket set`/`edit`/`comment`/`section set`/`archive`/`delete` селекторов стора не получают. Запускайте их изнутри проекта (тир реестра его резолвит) или указывайте стор явно: `ticket -C ~/.config/ticket/tickets set 7 done "исправлено"`.
+- Переехавший проект показывается как `stale=yes` в `ticket projects` и отклоняется с диагностикой «переехал/удалён» в `show --project` — исправьте путь в `ticket.json` вручную; автоматически ничего не чинится.
+
 ## Работа с архивом
 
 Закрытые тикеты (`done`/`closed`) не удаляются — `ticket archive` переносит их в `tickets/archive/`: без номера — все закрытые, с номером — один указанный (`ticket archive 7`). Архивные тикеты не теряются: `ticket list archive` смотрит архив; `show` и `set` работают и с архивом, а перевод архивного тикета в `open`/`wip` возвращает его из архива в работу.

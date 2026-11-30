@@ -89,6 +89,8 @@ GitHub Release публикуется только после зелёного C
 ```bash
 gofmt -l . && go vet ./...      # обязательно чисто перед коммитом
 go test ./...                   # обязательно зелёное перед отметкой done
+go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0   # установка gosec (версия как в CI)
+"$(go env GOPATH)/bin/gosec" -exclude-rules='internal/store/tmpfile\.go$:G304,G302;internal/store/store_lock\.go$:G304,G302;internal/store/safeopen_open_unix\.go$:G304;internal/store/probe\.go$:G304;internal/lock/lock\.go$:G304;internal/store/archive\.go$:G301;internal/cli/cmd_init\.go$:G301;internal/store/safeopen\.go$:G104;internal/cli/log\.go$:G304;internal/releasecheck/cache\.go$:G304' ./...   # обязательно: Issues: 0; команда байт-в-байт как .github/workflows/ci.yml (job Lint); вызов по абсолютному пути, export PATH НЕ делать — в $GOPATH/bin может лежать обрезанный go без GOROOT, перебивающий системный тулчейн
 VER=$(git describe --tags --always 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
 go build -ldflags "-X ticket/internal/cli.version=$VER" ./cmd/ticket    # локальный бинарник
 GOOS=windows GOARCH=amd64 go build -ldflags "-X ticket/internal/cli.version=$VER" -o dist/ticket.exe ./cmd/ticket   # для dser97

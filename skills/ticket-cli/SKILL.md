@@ -1,12 +1,12 @@
 ---
 name: ticket-cli
-version: "1.27"
-verified_with_cli: "2.1.0"
+version: "1.28"
+verified_with_cli: "2.1.0-5-gfa4a1be"
 created: 2026-09-04
-modified: 2026-11-27
+modified: 2026-11-30
 type: guide
 tags: [ticket, tickets, t-nnnn, cli, task-tracker, dogfooding]
-description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/set/edit/comment/section set/archive/recover/delete/normalize. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
+description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
 ---
 
 # ticket-cli
@@ -18,37 +18,36 @@ Workflow for operating the `ticket` CLI. Tickets are plain Markdown files — th
 - Tickets are plain files `tickets/T-NNNN-<status>.md`; files are the single source of truth; there is NO database.
 - The CLI is `ticket` on your `PATH` (`~/bin/ticket`; `%USERPROFILE%\bin\ticket.exe` on Windows); `-P <project>` flag: see README.
 - Numbers are issued atomically via OS locks and are never reused — a soft-deleted ticket keeps its number, too. Status lives in the file name — NEVER rename ticket files manually.
-- Ticket directory discovery for the store commands, first match wins: `-C`/`--tickets-dir` → `$TICKETS_DIR` → upward scan from cwd for `tickets/` (see README Installation). `init` is the exception: it honours `-C`/`$TICKETS_DIR` but never scans upward — without them it creates `<cwd>/tickets`, even when a parent already has one.
+- Ticket directory discovery for the store commands, first match wins: `-C`/`--tickets-dir` → `$TICKETS_DIR` → upward scan from cwd for `tickets/` → the project registry (see README Installation). `init` is the exception: it honours `-C`/`$TICKETS_DIR` but never scans upward — without them it creates `<cwd>/tickets`, even when a parent already has one.
 - i18n: language chain `TICKET_LANG → LC_ALL → LANG`, default **RU**; `TICKET_LANG=en` opts into English help and English-label ticket files.
 - 🔴 Ticket CONTENT language: write titles, Details, comments and journal entries in **Russian** (project rule since 2026-11-06). The `-t`/`-p` flag values and file names stay English (`T-NNNN-<status>.md`); the i18n setting above only governs help text and section labels, not what you write.
 
 ## Store scopes: project vs general
 
-The CLI has no global store and no merged view: ONE invocation resolves exactly ONE directory (first match wins: `-C` → `$TICKETS_DIR` → upward scan) and works only on that store.
+ONE invocation resolves exactly ONE directory through four tiers (first match wins: `-C` → `$TICKETS_DIR` → upward scan → project registry); there is NO merged default view — the multi-store commands below are the only combined output.
 
 | Scope | Directory | How it is used |
 |-------|-----------|----------------|
-| Project | the `tickets/` found by the upward scan (`./tickets`) | plain commands from inside the project tree: `ticket new "..." -t BUG -p high`, `ticket list`, `ticket set N done "..."` |
-| General | `~/.config/tickets` — a deliberate CONVENTION of this workflow, NOT a CLI default | every call names it explicitly: `ticket -C "$HOME/.config/tickets" ...` |
+| Project | the `tickets/` found by the upward scan or a registry entry | plain commands from inside the project tree: `ticket new "..." -t BUG -p high`, `ticket list`, `ticket set N done "..."` |
+| General | the BUILT-IN general store `os.UserConfigDir()/ticket/tickets/` (Linux `~/.config/ticket/tickets/`, macOS `~/Library/Application Support/ticket/tickets/`, Windows `%APPDATA%\ticket\tickets\`), reserved project name `general` | explicit access only: `ticket -C "$HOME/.config/ticket/tickets" ...`, `TICKETS_DIR`, `ticket show N --project general`, `ticket list --stores general` |
 
-One-time setup, then both workflows — general tickets always with `-C`, project tickets unchanged:
+The **project registry** is `ticket.json` next to the general store (`os.UserConfigDir()/ticket/ticket.json`): schema version 1, required `version`/`projects`, absolute paths only, case-sensitive TrimSpace-normalized names, `general` reserved, duplicates refused — the full contract lives in `docs/configuration.md`. The CLI never writes the registry; an absent file is an empty registry. The registry tier runs only when the scan found nothing: the resolver walks the cwd ancestors and picks the entry whose path or project root contains the cwd.
 
 ```bash
-ticket -C "$HOME/.config/tickets" init                     # general store, once: store + archive/ + deleted/
-ticket -C "$HOME/.config/tickets" new "..." -P general     # a general ticket
-ticket -C "$HOME/.config/tickets" list -P general          # list it
-ticket -C "$HOME/.config/tickets" set N done "<evidence>"  # close it
-ticket init                                                # project store, once (creates ./tickets)
+ticket -C "$HOME/.config/ticket/tickets" init                     # general store, once: store + archive/ + deleted/
+ticket -C "$HOME/.config/ticket/tickets" new "..."                # a general ticket (attributed to general automatically)
+ticket list --all-projects                                        # general + every registry project
+ticket show N --project general                                   # read one general ticket from anywhere
+ticket init                                                       # project store, once (creates ./tickets)
 ```
 
 Rules that keep the two scopes apart:
 
-- 🔴 Merely creating the directory (`mkdir -p ~/.config/tickets`) enables NOTHING: there is NO general-store auto-discovery and no fallback. Without `-C`/`TICKETS_DIR` the CLI sees only the project tree and outside such a tree exits 1 with `cannot locate tickets dir` — even when `~/.config/tickets` is fully populated.
-- 🔴 A `TICKETS_DIR` exported in the shell profile OVERRIDES the project scan for every command in every cwd (the env tier beats the scan tier), so a plain project `ticket list` silently reads the general store instead. Prefer a per-command assignment (`TICKETS_DIR="$HOME/.config/tickets" ticket list`) or no export at all.
-- There is NO combined `list`: the general and the project stores are separate worlds — run one command per store to see both sets.
-- `-P <project>` is ticket METADATA, NEVER a store selector: `new` sets it, `list` filters on it, `normalize` limits the run to it and `edit --project` rewrites it (`edit` takes no `-P`) — but `ticket list -P general` outside a store still exits 1 with `cannot locate tickets dir`.
-- 🔴 Pass `-P general` for general tickets: the implicit project name is `basename(dirname(<store>))`, which for `~/.config/tickets` is `.config` — an unflagged `new` files the ticket under the wrong project (the first-seen project warning names it).
-- The path is NEVER tilde-expanded: write `"$HOME/.config/tickets"`, not a quoted `'~/...'` (that resolves to `<cwd>/~/.config/tickets`).
+- 🔴 The general store is NEVER a fallback and is never auto-created: without an explicit selector the CLI sees only the project tree, and outside such a tree exits 1 with `cannot locate tickets dir` — even when the general store is fully populated. `mkdir` alone enables nothing; create it via `init`.
+- 🔴 A `TICKETS_DIR` exported in the shell profile OVERRIDES the project scan for every command in every cwd (the env tier beats the scan tier), so a plain project `ticket list` silently reads the general store instead. Prefer a per-command assignment or no export at all.
+- Attribution is automatic: the built-in general store is attributed to `general`, a registry path to its registry name, anything else keeps the legacy `basename(dirname(store))` name. `ticket stores` shows the resolved store, tier and path. `-P general` is no longer needed for general tickets.
+- 🔴 `-P <project>` is ticket METADATA, NEVER a store selector: `new` sets it, `list` filters on it, `normalize` limits the run to it and `edit --project` rewrites it — but `ticket list -P general` outside a store still exits 1 with `cannot locate tickets dir`. The store selectors are `--project <name>` (`show` only) and `--all-projects`/`--stores` (`list` only); the mutation commands (`set`, `edit`, `comment`, `section set`, `archive`, `delete`) take NO selector — use `-C`.
+- The path is NEVER tilde-expanded: write `"$HOME/.config/ticket/tickets"`, not a quoted `'~/...'` (that resolves to `<cwd>/~/...`).
 
 ## Documentation verification
 
@@ -96,7 +95,7 @@ Details format: a numbered list, one item per line — `N. <what> — <file:line
 ### `list`
 
 ```text
-ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <project>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json]
+ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <project>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json] [--all-projects | --stores <name,name>]
 ```
 
 Default is `active` (= open + wip). `archive` lists tickets already moved into `tickets/archive/` (done/closed only). `deleted` lists soft-deleted tickets from `tickets/deleted/`; every OTHER mode — `active`, `open`, `wip`, `done`, `closed`, `archive` and `all` — HIDES them, and `all` keeps its old meaning: the main directory only. `-P` filters by project (exact, case-sensitive); the project column appears when projects in the output differ. `--json` (since v1.2.3, T-0081) prints a JSON array with 6 fields (`number, status, type, priority, title, created`); empty result = `[]`.
@@ -105,13 +104,33 @@ Default is `active` (= open + wip). `archive` lists tickets already moved into `
 
 Each of these flags takes the NEXT token as its value, even when that token looks like a status or another flag: `--type open` is an invalid type, not a status filter. An invalid or empty value is an error (exit 1) — `ticket list --type BUGX` prints `ticket: type must be one of: BUG OPS TD ENH` to stderr. No matches is NOT an error: the plain output prints `No tickets (active --type BUG).` and `--json` prints `[]`, both with exit code 0. `archive` selects the archive as the source and `deleted` selects `tickets/deleted/`; the status filter does not apply to either, but `--type`, `--priority` and `-P` do (AND).
 
+**Multi-store mode.** `--all-projects` lists the built-in general store first, then every registry project in JSON order; `--stores a,b` lists only the named stores (general and/or registry entries) in the given order — empty, repeated or unknown names are exit 1 before any output. The two flags are mutually exclusive, never repeat, REPLACE `-C`/`$TICKETS_DIR`/the scan (the current store is not added) and work from any cwd, even one where no store resolves. Every row carries the STORE column — the resolved store name (general / registry name / legacy basename), NOT the ticket's `Project` field; numbers are never globally sorted or deduplicated (the same `T-0001` in two stores is two rows). Filters apply per store with the usual semantics. `--json` with a scope flag is exit 1 (the six-field DTO is not extended); an unavailable store is a stderr warning and a skip (exit 0); duplicate/parse warnings get a `[store]` prefix. A single name (`--stores a`) is still multi-store mode.
+
 ### `show`
 
 ```text
-ticket show <number|filename> [--section <name>] [--json]
+ticket show <number|filename> [--section <name>] [--json] [--project <name>]
 ```
 
 Shows a ticket; searches `tickets/`, `tickets/archive/` and `tickets/deleted/`. A duplicate number is exit 2 with every conflicting absolute path on stderr; an exact filename selects one file out of the duplicate. Three mutually exclusive modes: **plain** (no flag) prints the file byte for byte and only WARNS about extra arguments (exit 0 — a lone glued `--section=<name>` counts as one); **`--section <name>`** prints just the section body plus one LF (`summary`, `details`, `user-comments`, `comments`, `journal`, aliases `brief` and `user_comments`; an empty or absent section is exit 0 with an empty stdout, an unknown name exit 1); **`--json`** prints one JSON document with `number, status, type, priority, project, title, summary, created, who, details, user_comments, comments, journal[], unknown, unknown_encoding, warnings[]` — the status comes from the FILE NAME, dates are RFC3339 or `""`, `journal[]` holds objects (`{at, from, to, who, comment, archived}`) instead of markdown lines, the `unknown` tail is lossless (UTF-8 text or base64), parse warnings ride along, diagnostics go to stderr only and the document ends with one LF. In both new modes the flags are validated BEFORE the ticket is read: an unknown, repeated or glued flag, extra positionals, `--section`+`--json` or a missing ticket argument are exit 1 with an empty stdout.
+
+`--project <name>` (split form only — the glued `--project=name` is refused, exit 1) selects the store — `general` or a registry entry — then runs the ordinary `show` against it: it works from any cwd and composes with `--section`/`--json`. An unknown name or a stale (moved/deleted) project path is exit 1; an in-store duplicate number keeps the ordinary exit 2. `--project` is a store selector; `-P` stays the filter/metadata flag and never selects a store.
+
+### `projects`
+
+```text
+ticket projects
+```
+
+Prints the registry inventory as the table `PROJECT PATH EXISTS TICKETS STALE DESCRIPTION`: the built-in `general` store first, then the registry entries in JSON order; stale entries are never hidden. `EXISTS` is `yes`/`no`; `TICKETS` is the parsed-ticket count across main+archive+deleted (`-` when the store is missing); `STALE=yes` applies to registry entries only — the built-in general store legitimately does not exist before `init` and is never stale. Missing/moved entries are diagnostics with a stderr warning, NOT an error (exit 0); a broken registry or an undeterminable user config directory is a localized exit 1.
+
+### `stores`
+
+```text
+ticket stores
+```
+
+Prints the selected-store diagnostics: the line `selected=<project|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->`, then the same inventory table as `projects`. An unresolved ordinary store is diagnostics (`tier=none`), not an error — exit 0; a broken registry or a failed explicit `-C`/`TICKETS_DIR` path is exit 1.
 
 ### `set`
 
@@ -250,6 +269,8 @@ Explicit check for a newer release on GitHub — never automatic, never blocks o
 
 `ticket recover` reuses these codes: `0` also covers a conservative no-op (a repeat after a successful recovery, or a single file already named `<new-file>`) and never proves that a recovery happened; `1` covers a usage error, a refused confirmation, a missing file, an I/O error (archive scan included), the keep-old choice and a selection that is not the crash pair; `2` means the number cannot be recovered automatically — more than two files, diverging content or equal statuses. A divergent pair is `2`, never `1`.
 
+`ticket projects` and `ticket stores` use only `0` and `1`: missing/stale registry entries and an unresolved ordinary store are diagnostics (exit 0); a broken registry, an undeterminable user config directory, a usage error or a failed explicit `-C`/`TICKETS_DIR` path is exit 1. Multi-store `list` keeps the ordinary list semantics: exit 0 with stderr warnings for unavailable stores, exit 1 for scope-flag errors (conflict, repeat, empty/unknown name, `--json` combination).
+
 ## Status lifecycle
 
 `open` → `wip` → `done` / `closed`; `deleted` — terminal.
@@ -348,3 +369,5 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-11-25 | T-0240 review pass 1: the `comment` bullet wrongly refused whitespace-only payloads and the `--file` note still said trailing-LF-only | Corrected to "An empty payload is refused" (a whitespace-only payload is written verbatim) and "trailing CR/LF trimmed"; re-verified against the binary built from `feat/t-0240-0241-cli-sections-json` (`2.0.3-8-g3615465`) | 1.25 |
 | 2026-11-25 | T-0240 review pass 2: the frontmatter still cited `2.0.3-8-g3615465` although the text carries the `1391e13` edits, and the installed-copy policy named only the PATH binary | Re-verified SKILL.md and the installed reference.md against the binary built from branch `feat/t-0240-0241-cli-sections-json` at `3f7883f` (`2.0.3-10-g3f7883f`): `ticket help` body byte-identical to the RU template, unknown-fields refusal didactic (fields + format + example); the policy now names the PATH release or a recorded branch build as the snapshot source; `verified_with_cli` refreshed | 1.26 |
 | 2026-11-27 | Release v2.1.0 published (tag on commit `0bd2ce7`); the skill still cited the pre-release branch build `2.0.3-10-g3f7883f` | Re-verified every documented behaviour against the published binary `ticket version 2.1.0` (`~/bin/ticket`) in a `/tmp` sandbox: `comment`/`section set`/`show --section`/`show --json` syntax and exit codes, the payload rules (empty comment refused, empty section cleared, heading guard, strict `--json`, `--schema`), the deleted-ticket refusals (`set`/`edit`/`comment`/`section` exit 1, `list deleted` the only showing mode) and the `TICKET_LOCK_TIMEOUT` fallbacks — all match the text, no wording changes; the actual `ticket help` body is byte-identical to the RU/EN templates at `0bd2ce7`; `verified_with_cli` set to `2.1.0` | 1.27 |
+| 2026-11-30 | T-0249: the project registry, the built-in general store, the four-tier resolution and the new commands (`projects`, `stores`, `list --all-projects`/`--stores`, `show --project`) were undocumented; "Store scopes" still described the `~/.config/tickets` convention with the `-P general` workaround | Rewrote "Store scopes" for the built-in general store (`os.UserConfigDir()/ticket/tickets/`, automatic `general` attribution, no fallback/no auto-init) and the registry tier; documented `projects`/`stores`, the multi-store list mode (STORE column, no dedup, no multi `--json`) and `show --project` (split-only store selector vs the `-P` metadata flag); added the exit-code paragraph for the new commands; verified against the build `2.1.0-4-g16c1915` (`ticket help` body byte-identical to the repo `reference.md` fence, `diff` exit 0) | 1.28 |
+| 2026-11-30 | T-0249 final build re-verification | verified_with_cli → 2.1.0-5-gfa4a1be (help↔reference diff 0) | 1.28 |

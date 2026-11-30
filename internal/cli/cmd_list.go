@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -26,99 +25,19 @@ import (
 // flags combining with the status and -P filters by AND; the value is ALWAYS the
 // next token (even one that looks like a status or a flag), a repeated flag keeps
 // the last value.
+// T-0249: the parser lives in cmd_list_flags.go and the rendering in
+// cmd_list_output.go; this function keeps the collect/warn/filter pipeline.
 // Signature per wave-1 dispatch contract (wiki 8bd93a4e, A1).
 func cmdList(st *store.Store, args []string, who, project string, lang domain.Lang, stdout, stderr io.Writer) int {
-	// Parse flags: -P/--type/--priority can appear anywhere, --json is bare
-	// flag, positional filter = first non-flag arg. Enum values are recorded
-	// raw and validated after the positional checks so that a bad status still
-	// wins over a bad type/priority (T-0188).
-	var projectFilter string
-	var jsonMode bool
-	var typeRaw, priorityRaw string
-	var typeSet, prioritySet bool
-	var positional []string
-	for i := 0; i < len(args); i++ {
-		if args[i] == "-P" {
-			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, domain.ErrFlagPRequiresValue(lang))
-				return exitError
-			}
-			i++
-			projectFilter = args[i]
-			if strings.TrimSpace(projectFilter) == "" {
-				fmt.Fprintln(stderr, domain.ErrFlagPRequiresNonEmpty(lang))
-				return exitError
-			}
-		} else if args[i] == "--type" {
-			// Value-flag (T-0188): the next token is the value, always.
-			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, domain.ErrFlagRequiresValue(lang, "--type"))
-				return exitError
-			}
-			i++
-			typeRaw = args[i]
-			typeSet = true
-		} else if args[i] == "--priority" {
-			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, domain.ErrFlagRequiresValue(lang, "--priority"))
-				return exitError
-			}
-			i++
-			priorityRaw = args[i]
-			prioritySet = true
-		} else if args[i] == "--json" {
-			if jsonMode {
-				fmt.Fprintln(stderr, domain.ErrRepeatedFlagJson(lang))
-				return exitError
-			}
-			jsonMode = true
-		} else if strings.HasPrefix(args[i], "-") {
-			// Unknown flag (T-0040: deliberate deviation from the pre-Go behaviour)
-			fmt.Fprintln(stderr, domain.ErrUnknownFlagList(lang, args[i]))
-			return exitError
-		} else {
-			positional = append(positional, args[i])
-		}
-	}
-	want := "active"
-	if len(positional) >= 1 && positional[0] != "" {
-		want = positional[0]
-	}
-	if len(positional) > 1 {
-		fmt.Fprintln(stderr, domain.ErrListOneArgMax(lang))
+	o, ok := parseListFlags(args, lang, stderr)
+	if !ok {
 		return exitError
-	}
-	if !isListFilter(want) {
-		fmt.Fprintln(stderr, domain.ErrListFilterInvalid(lang))
-		return exitError
-	}
-
-	// Enum validation runs AFTER the positional checks (T-0188): `list bogus
-	// --type BUGX` reports the bad status, not the bad type. An explicitly
-	// empty value is invalid, never a wildcard.
-	var typeFilter domain.Type
-	if typeSet {
-		typ, ok := typeByName(typeRaw)
-		if !ok {
-			fmt.Fprintln(stderr, domain.ErrTypeInvalid(lang))
-			return exitError
-		}
-		typeFilter = typ
-	}
-	var priorityFilter domain.Priority
-	if prioritySet {
-		prio, ok := priorityByName(priorityRaw)
-		if !ok {
-			fmt.Fprintln(stderr, domain.ErrPriorityInvalid(lang))
-			return exitError
-		}
-		priorityFilter = prio
 	}
 
 	var tickets []domain.Ticket
 	var warnings []store.ParseWarning
 
-	switch want {
+	switch o.want {
 	case "archive":
 		tickets, warnings = st.ListArchive()
 	case "deleted":
@@ -138,82 +57,12 @@ func cmdList(st *store.Store, args []string, who, project string, lang domain.La
 	reportDuplicates(st, lang, stderr)
 	// Filter and collect output tickets
 	var output []domain.Ticket
-	uniqueProjects := make(map[string]bool)
 	for i := range tickets {
-		t := tickets[i]
-		if want != "archive" && want != "deleted" && !matchFilter(t.Status, want) {
-			continue
-		}
-		// Apply -P filter (exact match, case-sensitive)
-		if projectFilter != "" && t.Project != projectFilter {
-			continue
-		}
-		// Type/priority filters (T-0188): exact, case-sensitive, AND with
-		// every other filter — including for the archive source.
-		if typeSet && t.Type != typeFilter {
-			continue
-		}
-		if prioritySet && t.Priority != priorityFilter {
-			continue
-		}
-		output = append(output, t)
-		uniqueProjects[t.Project] = true
-	}
-	if jsonMode {
-		// JSON output: DTO with exactly 6 fields, RFC3339 created, default HTML escaping
-		type ticketDTO struct {
-			Number   int    `json:"number"`
-			Status   string `json:"status"`
-			Type     string `json:"type"`
-			Priority string `json:"priority"`
-			Title    string `json:"title"`
-			Created  string `json:"created"`
-		}
-		dtos := make([]ticketDTO, len(output))
-		for i, t := range output {
-			dtos[i] = ticketDTO{
-				Number:   t.Number,
-				Status:   string(t.Status),
-				Type:     string(t.Type),
-				Priority: string(t.Priority),
-				Title:    t.Title,
-				Created:  t.Created.Format("2006-01-02T15:04:05Z07:00"),
-			}
-		}
-		enc := json.NewEncoder(stdout)
-		if err := enc.Encode(dtos); err != nil {
-			fmt.Fprintf(stderr, "ticket: JSON encode error: %v\n", err)
-			return exitError
-		}
-		return exitOK
-	}
-
-	if len(output) == 0 {
-		// Determine filter description for noTickets message: every ACTIVE
-		// filter is named so the empty result is explainable (T-0188).
-		filterParts := []string{want}
-		if projectFilter != "" {
-			filterParts = append(filterParts, "-P "+projectFilter)
-		}
-		if typeSet {
-			filterParts = append(filterParts, "--type "+string(typeFilter))
-		}
-		if prioritySet {
-			filterParts = append(filterParts, "--priority "+string(priorityFilter))
-		}
-		fmt.Fprintln(stdout, domain.NoTickets(lang, strings.Join(filterParts, " ")))
-		return exitOK
-	}
-	// Print with project column when len(uniqueProjects) > 1
-	showProjectCol := len(uniqueProjects) > 1
-	for _, t := range output {
-		if showProjectCol {
-			fmt.Fprintf(stdout, "T-%04d  %-10s  %-7s  %s\n", t.Number, t.Project, t.Status, string(t.Type)+": "+t.Title)
-		} else {
-			fmt.Fprintf(stdout, "T-%04d  %-7s  %s\n", t.Number, t.Status, string(t.Type)+": "+t.Title)
+		if o.match(tickets[i]) {
+			output = append(output, tickets[i])
 		}
 	}
-	return exitOK
+	return writeListResult(o, output, lang, stdout, stderr)
 }
 
 // reportDuplicates warns once per ticket number owned by more than one

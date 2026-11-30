@@ -56,6 +56,7 @@ func assertInvalidDir(t *testing.T, err error, label, hint string) {
 // while a missing path or a regular file yields ErrInvalidDir carrying the
 // (TICKETS_DIR) source label.
 func TestResolveEnv(t *testing.T) {
+	withConfigDir(t) // hermetic: the registry tier must not read the real user config
 	root := t.TempDir()
 	tickets := mkdirTemp(t, filepath.Join(root, "tickets"))
 	file := filepath.Join(root, "plain.txt")
@@ -96,6 +97,7 @@ func TestResolveEnv(t *testing.T) {
 // TestResolveEmptyEnvFallsThrough covers the empty/unset $TICKETS_DIR
 // fall-through to the upward scan.
 func TestResolveEmptyEnvFallsThrough(t *testing.T) {
+	withConfigDir(t) // hermetic: the registry tier must not read the real user config
 	root := t.TempDir()
 	tickets := mkdirTemp(t, filepath.Join(root, "tickets"))
 	cwd := mkdirTemp(t, filepath.Join(root, "deep", "nested"))
@@ -183,6 +185,7 @@ func TestScanUpwardParentSymlink(t *testing.T) {
 // (plan T-0057 §C1-3): unquoted hints cover the flag, the env var and the
 // cwd — with no "exe=" remnant of the removed exe-relative tier.
 func TestResolveNotResolvedHints(t *testing.T) {
+	withConfigDir(t) // hermetic: the registry tier must not read the real user config
 	cwd := t.TempDir()
 	_, err := Resolve(map[string]string{}, cwd, "")
 	if !errors.Is(err, ErrNotResolved) {

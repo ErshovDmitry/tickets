@@ -41,6 +41,10 @@ ticket normalize                                        # re-render them in plac
 
 `deleted` is a terminal, read-only status: `ticket delete` moves the file into `tickets/deleted/` (body, metadata and journal preserved), `list deleted` is the only mode that shows such tickets — `active`/`open`/`wip`/`done`/`closed`/`archive`/`all` hide them, and there is no undelete. Numbers are never reused.
 
+## Project registry and the general store
+
+Beyond per-project `tickets/` directories, `ticket` can keep a per-user **project registry** (`ticket.json` in the user config directory: `~/.config/ticket/` on Linux, `~/Library/Application Support/ticket/` on macOS, `%APPDATA%\ticket\` on Windows) that maps project names to their tickets directories — it becomes the fourth tickets-directory resolution tier after `-C`, `$TICKETS_DIR` and the upward scan. The same directory hosts the built-in **general store** (`tickets/` next to the registry, project name `general`) for cross-project tickets; it is never selected implicitly and has no auto-init. Registry-aware commands: `ticket projects`, `ticket stores`, `ticket list --all-projects` / `--stores a,b`, `ticket show N --project <name>`. Details: [configuration.md](docs/configuration.md) (file format, validation) and [usage.md](docs/usage.md) (command reference).
+
 ## Exit codes
 
 - `0` — success.
@@ -54,7 +58,7 @@ ticket normalize                                        # re-render them in plac
 
 ## Documentation
 
-- [Installation](docs/installation.md) — putting `ticket` on your `PATH`, tickets-directory resolution (`-C`, `$TICKETS_DIR`, upward scan), one binary for many projects, migration note.
+- [Installation](docs/installation.md) — putting `ticket` on your `PATH`, tickets-directory resolution (`-C`, `$TICKETS_DIR`, upward scan, registry), one binary for many projects, migration note.
 - [Usage](docs/usage.md) — full command reference, ticket file format.
 - [Configuration](docs/configuration.md) — environment variables `TICKETS_DIR`, `TICKET_WHO`, `TICKET_LANG`, `TICKET_LOCK_TIMEOUT`, `TICKET_LOG`; the debug-log section covers `--verbose`, the record format and the event list.
 - [Scenarios](docs/scenarios.md) — typical workflows: agent integration (`AGENTS.md` block), agent skill, archiving, cross-project tickets.

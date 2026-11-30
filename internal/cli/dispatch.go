@@ -1,0 +1,155 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+
+	"ticket/internal/domain"
+	"ticket/internal/paths"
+	"ticket/internal/store"
+)
+
+// dispatch resolves the tickets dir once via paths.ResolveStore: -C flag,
+// TICKETS_DIR env, upward scan, then registry (plan §3 tiers).
+// lang is passed to handlers that print usage or i18n messages
+// (new/show/set/list/archive).
+func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang, flagDir string, lg *slog.Logger, stdout, stderr io.Writer) int {
+	// T-0249: a scoped list (--all-projects/--stores) and show --project pick
+	// their stores from the registry, so they bypass the mandatory cwd
+	// resolve (the projects/stores precedent in Run): the scope flags REPLACE
+	// -C/TICKETS_DIR/scan, they never add the current store (plan §4).
+	// Ordinary commands keep the single-store path below, unchanged.
+	if cmd == "list" && listScopeRequested(args) {
+		return runListMulti(args, lang, lg, stdout, stderr)
+	}
+	if cmd == "show" && showProjectRequested(args) {
+		return runShowProject(args, lang, lg, stdout, stderr)
+	}
+	// Getwd/Executable failures are handled by paths.ResolveStore input checks.
+	cwd, _ := os.Getwd()
+	resolved, ok := resolveDispatchStore(env, cwd, flagDir, lang, lg, stderr)
+	if !ok {
+		return exitError
+	}
+	dir := resolved.Dir
+	// The normalize command parses its own arguments here, before the store is opened:
+	// --dry-run must not take the write probe (it also works on a read-only
+	// tickets dir), so the parse result decides which Store to open. This is
+	// the only parse site — cmdNormalize receives the flags, never the args.
+	var nf normalizeFlags
+	if cmd == "normalize" {
+		var msg string
+		if nf, msg = parseNormalizeFlags(args, lang); msg != "" {
+			fmt.Fprintln(stderr, msg)
+			return exitError
+		}
+	}
+	// Only mutating commands open the Store writable (write probe); list/show
+	// and normalize --dry-run use NewReadOnly.
+	var st *store.Store
+	var err error
+	if cmd == "new" || cmd == "set" || cmd == "archive" || cmd == "recover" || cmd == "delete" || cmd == "edit" || cmd == "comment" || cmd == "section" || cmd == "normalize" && !nf.dryRun {
+		st, err = store.New(dir, store.WithLogger(lg))
+	} else { // list, show, normalize --dry-run
+		st, err = store.NewReadOnly(dir, store.WithLogger(lg))
+	}
+	if err != nil {
+		lg.Error("store.open", "dir", dir)
+		// store errors are user-facing and self-prefixed ("store: ...");
+		// adding die()'s "ticket: " here would double-prefix (wave-1 #1).
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	who := whoFrom(env)
+	// T-0065: defense-in-depth. Reject CR/LF in TICKET_WHO/USER before
+	// dispatching the command — the store also guards (it's the truth),
+	// but a localized message is friendlier than the store's
+	// "store: journal who must not contain a line break" line. cmdSet
+	// and cmdArchive re-validate the comment and the merged `who` per
+	// the same contract.
+	if strings.ContainsAny(who, "\r\n") {
+		fmt.Fprintln(stderr, domain.ErrJournalNewline(lang))
+		return exitError
+	}
+	// Uniform attribution for every tier: general / registry name / legacy
+	// basename, computed by paths.ResolveStore (plan §3).
+	project := resolved.Project
+	var code int
+	switch cmd {
+	case "new":
+		code = cmdNew(st, args, who, project, lang, stdout, stderr)
+	case "list":
+		code = cmdList(st, args, who, project, lang, stdout, stderr)
+	case "show":
+		code = cmdShow(st, args, who, project, lang, stdout, stderr)
+	case "set":
+		code = cmdSet(st, args, who, project, lang, stdout, stderr)
+	case "recover":
+		code = cmdRecover(st, args, who, project, lang, stdout, stderr)
+	case "delete":
+		code = cmdDelete(st, args, who, project, lang, stdout, stderr)
+	case "edit":
+		code = cmdEdit(st, args, who, project, lang, stdout, stderr)
+	case "comment":
+		code = cmdComment(st, args, who, project, lang, stdout, stderr)
+	case "section":
+		code = cmdSection(st, args, who, project, lang, stdout, stderr)
+	case "normalize":
+		code = cmdNormalize(st, nf, lang, stdout, stderr)
+	default: // "archive"
+		code = cmdArchive(st, args, who, project, lang, stdout, stderr)
+	}
+	lg.Info("command.done", "command", cmd, "code", code)
+	return code
+}
+
+// resolveDispatchStore resolves the tickets dir for an ordinary command via
+// paths.ResolveStore (plan §3) and prints the stderr additions: the
+// localized stale-project diagnostic after a byte-exact registry-tier
+// failure, and the localized broken-registry warning whenever Resolved
+// carries one. The byte-exact error stays the FIRST stderr line (plan §3).
+// ok=false means the error and diagnostics are already printed.
+func resolveDispatchStore(env map[string]string, cwd, flagDir string, lang domain.Lang, lg *slog.Logger, stderr io.Writer) (resolved paths.Resolved, ok bool) {
+	resolved, err := paths.ResolveStore(env, cwd, flagDir)
+	if err != nil {
+		// The fail log keeps the pre-registry Source label.
+		lg.Error("dir.resolve.fail", "source", paths.Source(env, flagDir))
+		if errors.Is(err, paths.ErrRegistryAmbiguous) {
+			// CR5: the internal wrap text ("paths: ambiguous registry: ...")
+			// never reaches stderr; the localized message names the cwd the
+			// user ran from. errors.Is still matches for tests (T-0249).
+			fmt.Fprintln(stderr, domain.ErrRegistryAmbiguousMatch(lang, cwd))
+		} else {
+			fmt.Fprintln(stderr, err)
+		}
+		if stale, isStale := errors.AsType[*paths.StaleProjectError](err); isStale {
+			fmt.Fprintln(stderr, domain.WarnProjectStale(lang, stale.Name, stale.Path))
+		}
+		printDispatchRegistryWarning(resolved, lang, stderr)
+		return paths.Resolved{}, false
+	}
+	// Broken registry with an explicit/scan store: the store and the legacy
+	// attribution stay, only a localized warning is added (plan §2).
+	printDispatchRegistryWarning(resolved, lang, stderr)
+	lg.Debug("dir.resolve", "source", resolved.Tier, "dir", resolved.Dir)
+	return resolved, true
+}
+
+// printDispatchRegistryWarning renders Resolved.Warning as the localized
+// broken-registry warning naming the config path (plan §2). When
+// os.UserConfigDir itself fails there is no config path to name: nothing is
+// printed, keeping the pre-registry byte-exact stderr of ordinary commands.
+func printDispatchRegistryWarning(resolved paths.Resolved, lang domain.Lang, stderr io.Writer) {
+	if resolved.Warning == "" {
+		return
+	}
+	path, err := paths.RegistryPath()
+	if err != nil {
+		return
+	}
+	fmt.Fprintln(stderr, domain.WarnRegistryBroken(lang, path))
+}

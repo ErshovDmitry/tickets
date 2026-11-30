@@ -1,8 +1,8 @@
 ---
 name: ticket-cli-reference
-version: "1.21"
+version: "1.22"
 created: 2026-09-04
-modified: 2026-11-27
+modified: 2026-11-30
 type: reference
 tags: [ticket, cli, help, reference]
 description: "Verbatim `ticket help` output (RU) — full command reference."
@@ -28,7 +28,7 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       @ без пути — ошибка: тикет не создаётся, сообщение локализовано;
       содержимое переносится байт в байт, пустой файл или stdin — пустое значение Details: в тикете показывается блок-формат Details (то же, что при -d ""); ограничения на размер нет;
       формат Details — нумерованный список, по одному пункту на строку: N. <что> — <файл:строка>; <решение>
-  ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <проект>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json]
+  ticket list [active|open|wip|done|closed|archive|deleted|all] [-P <проект>] [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [--json] [--all-projects | --stores <имя,имя>]
       список тикетов; по умолчанию active (= open + wip);
       archive — закрытые тикеты, унесённые в архив;
       deleted — мягко удалённые тикеты в tickets/deleted/; все прочие режимы (active/open/wip/done/closed/archive/all) их скрывают, all по-прежнему только основной каталог;
@@ -36,12 +36,19 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       --type/--priority фильтруют по типу и приоритету (точное совпадение, регистр важен), соединяются со статусом и -P по И;
       неверное значение --type/--priority — ошибка (код 1)
       колонка проекта отображается когда проекты в выводе различаются;
-      --json выводит массив JSON (6 полей: number, status, type, priority, title, created); пусто = []
-  ticket show <номер|имя-файла> [--section <имя>] [--json]
+      --json выводит массив JSON (6 полей: number, status, type, priority, title, created); пусто = [];
+      --all-projects — объединённый список: общий стор general, затем все проекты реестра (порядок JSON);
+      --stores a,b — только названные сторы в заданном порядке; пустые, повторные и неизвестные имена — ошибка (код 1) до вывода;
+      флаги взаимоисключаемы и не повторяются; они ЗАМЕНЯЮТ -C/$TICKETS_DIR/восходящий поиск, а не добавляют текущий стор;
+      в многосторовом режиме каждая строка несёт колонку STORE (разрешённое имя стора, не поле Project тикета); номера не сортируются глобально и не дедуплицируются;
+      --json с --all-projects/--stores несовместим (код 1); недоступный стор — предупреждение в stderr и пропуск (код 0)
+  ticket show <номер|имя-файла> [--section <имя>] [--json] [--project <имя>]
       показать тикет (ищет и в архиве, и в deleted/); неоднозначный номер — код 2 со всеми конфликтующими путями
       --section печатает только тело секции без заголовка (пустая/отсутствующая секция — код 0, пустой stdout; неизвестное имя — код 1)
       --json выводит один JSON-документ: number, status, type, priority, project, title, summary, created, who, details, user_comments, comments, journal[], unknown, unknown_encoding, warnings[]; статус берётся из имени файла
-      режимы взаимоисключаемы; диагностика — только stderr; лишние позиционные аргументы — предупреждение (код 0) в plain и ошибка (код 1) в --section/--json
+      режимы взаимоисключаемы; диагностика — только stderr; лишние позиционные аргументы — предупреждение (код 0) в plain и ошибка (код 1) в --section/--json;
+      --project <имя> выбирает стор (general или запись реестра) и работает из любой текущей директории; только раздельная форма "--project имя", форма "--project=имя" отклоняется;
+      неизвестный или переехавший/удалённый проект, пропущенное значение или повтор флага — код 1; -P остаётся фильтром/метаданными и стор не выбирает
   ticket set <номер> <статус> ["комментарий"]
       сменить статус (сам переименует файл и допишет строку в журнал тикета);
       повторный set в тот же статус с комментарием допишет журнал
@@ -108,6 +115,12 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       удалённые тикеты тоже переписываются на месте (порядок обхода: main, затем archive, затем deleted)
   ticket update-check
       есть ли новый релиз на GitHub? (явная проверка; никогда автоматически); кэш на пользователя (24 ч), повтор не чаще чем раз в 1 ч; безопасна офлайн: сбой не блокирует другие команды
+  ticket projects
+      реестр проектов: таблица PROJECT PATH EXISTS TICKETS STALE DESCRIPTION (general первой, затем порядок JSON; устаревшие записи не скрываются);
+      отсутствующий/переехавший проект — диагностика, не ошибка (код 0); битый реестр — локализованная ошибка (код 1)
+  ticket stores
+      диагностика выбранного стора: строка selected=<проект|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->,
+      затем general и записи реестра с exists/stale; неразрешённый обычный стор — диагностика (код 0), не ошибка
 
 Глобальный флаг (перед командой, все команды):
   -C <путь>, --tickets-dir <путь>
@@ -117,7 +130,7 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       принимается только ДО имени команды; после help/version игнорируется; склеенная форма --verbose=x не распознаётся;
       stdout для записей лога никогда не используется; init игнорирует --verbose (логгер для init не создаётся)
 
-Поиск каталога тикетов (первое совпадение выигрывает): -C/--tickets-dir → $TICKETS_DIR → восходящий поиск tickets/ от текущего каталога. Исключение: init использует <cwd>/tickets без восходящего поиска.
+Поиск каталога тикетов (первое совпадение выигрывает): -C/--tickets-dir → $TICKETS_DIR → восходящий поиск tickets/ от текущего каталога → реестр проектов (os.UserConfigDir()/ticket/ticket.json). Исключение: init использует <cwd>/tickets без восходящего поиска.
 
 Блокировка каталога: TICKET_LOCK_TIMEOUT задаёт, сколько .lock может оставаться без признаков прогресса от держателя, прежде чем ticket вернёт ошибку (пока держатель работает, ожидание продлевается до 12× от заданного значения); значение — Go-длительность с обязательной единицей (30s, 2m, 500ms); пустое или невалидное значение молча даёт дефолт; 0 или меньше — одна попытка без ожидания; действует на new, set, edit и archive.
 
@@ -152,3 +165,4 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
 | 2026-11-25 | T-0240 review pass 2: the `comment --json` line promised position/format/example for unknown fields, but the unknown-fields refusal carries no byte position | Re-synced the fenced help with the reworded RU template (unknown fields: field list/format/example; position only for invalid JSON/trailing garbage) | 1.19 |
 | 2026-11-25 | T-0240 final pass (F5): the exit-code paragraph named only `set`/`edit` as refusing a deleted ticket, although `comment`/`section set` share the same `deletedGuard` | Re-synced the fenced help with the corrected RU template (the deleted-refusal phrase now names `set`/`edit`/`comment`/`section`); byte parity with `internal/cli/templates/usage.ru.txt` re-verified (`usage_registry_test`) | 1.20 |
 | 2026-11-27 | Release v2.1.0 published (tag on commit `0bd2ce7`) | Re-verified the fence against the release: the body is byte-identical to `internal/cli/templates/usage.ru.txt` at `0bd2ce7` and to the actual `ticket help` of the published binary `ticket version 2.1.0` (version line excluded, `diff` exit 0); the fence itself left untouched; `modified` refreshed | 1.21 |
+| 2026-11-30 | T-0249: the help gained the `projects`/`stores` blocks, the `list` `--all-projects`/`--stores` flags, the `show --project` selector and the registry tier in the tickets-dir discovery line | Fence re-synced with `internal/cli/templates/usage.ru.txt` by the T-0249 code wave; verified byte-identical (version line excluded) to the actual `ticket help` of the build `2.1.0-4-g16c1915` (`diff` exit 0); `modified` refreshed | 1.22 |

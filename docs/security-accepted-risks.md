@@ -37,7 +37,8 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
 ## (b) Supply chain of CI tools
 
 - **Risk:** the lint job downloads tools by mutable tags —
-  `go install staticcheck@v0.8.1`, `go install gosec@v2.30.0`,
+  `go install honnef.co/go/tools/cmd/staticcheck@v0.8.1`,
+  `go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0`,
   `npx --yes markdownlint-cli2@0.23.3`. A retagged or compromised release
   would run in CI without a local integrity check.
 - **Scenario:** upstream account compromise or a malicious release under an

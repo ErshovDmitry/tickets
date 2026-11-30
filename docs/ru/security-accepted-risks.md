@@ -37,7 +37,8 @@
 ## (b) Цепочка поставки CI-инструментов
 
 - **Риск:** lint-джоба скачивает инструменты по мутабельным тегам —
-  `go install staticcheck@v0.8.1`, `go install gosec@v2.30.0`,
+  `go install honnef.co/go/tools/cmd/staticcheck@v0.8.1`,
+  `go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0`,
   `npx --yes markdownlint-cli2@0.23.3`. Пере-тегированный или скомпрометированный
   релиз исполнился бы в CI без локальной проверки целостности.
 - **Сценарий:** компрометация upstream-аккаунта или вредоносный релиз под
