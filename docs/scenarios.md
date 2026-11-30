@@ -42,17 +42,10 @@ Command syntax and example output: [usage.md](usage.md).
 The registry (`ticket.json`) and the built-in general store are described in [installation.md](installation.md) and [configuration.md](configuration.md). A typical setup: register every active project, keep cross-project notes in `general`.
 
 ```bash
-# write the registry by hand, once (Linux example)
-mkdir -p ~/.config/ticket
-cat > ~/.config/ticket/ticket.json <<'EOF'
-{
-  "version": 1,
-  "projects": [
-    { "name": "alpha", "path": "/home/user/work/alpha/tickets" },
-    { "name": "beta",  "path": "/home/user/work/beta/tickets" }
-  ]
-}
-EOF
+# register the projects, once — the CLI writes the registry itself
+# (the path is the absolute path to the tickets directory itself, not the project root)
+ticket projects add alpha /home/user/work/alpha/tickets
+ticket projects add beta /home/user/work/beta/tickets
 
 # create the general store, once — explicit, never automatic
 ticket -C ~/.config/ticket/tickets init
@@ -72,7 +65,7 @@ Working rules:
 
 - The registry tier only ADDS resolution from inside a project tree whose store was not found by the upward scan; `-C`, `TICKETS_DIR` and the scan always win. The general store is never a fallback — access it explicitly.
 - Mutations stay single-store: `ticket set`/`edit`/`comment`/`section set`/`archive`/`delete` take no store selector. Run them from inside the project (the registry tier resolves it) or pass the store explicitly: `ticket -C ~/.config/ticket/tickets set 7 done "fixed"`.
-- A project that moved is reported as `stale=yes` by `ticket projects` and refused with a moved/deleted diagnostic by `show --project` — fix the path in `ticket.json` by hand; nothing is auto-corrected.
+- A project that moved is reported as `stale=yes` by `ticket projects` and refused with a moved/deleted diagnostic by `show --project` — nothing is auto-corrected: point the entry at the new path with `ticket projects edit <name> --path <new-path> --reason "<reason>"`, or drop it with `ticket projects remove <name> --reason "<reason>"`.
 
 ## Archive workflow
 

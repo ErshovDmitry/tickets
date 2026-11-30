@@ -32,11 +32,20 @@ var (
 )
 
 const (
-	registryConfigDir   = "ticket"
-	registryFileName    = "ticket.json"
-	registryVersion     = 1
+	registryConfigDir = "ticket"
+	registryFileName  = "ticket.json"
+	// registryVersionV1 is the pre-audit schema: name/path/description only.
+	registryVersionV1 = 1
+	// registryVersionV2 adds created_at/updated_at and the history trail.
+	registryVersionV2   = 2
 	generalStoreDirName = "tickets"
 )
+
+// registryVersions lists every schema version LoadRegistry accepts. Reads
+// accept both so a registry written by an older binary stays readable (a
+// v1 file has no timestamps: they render as "unknown", never backfilled);
+// writes always produce registryWriteVersion (registry_write.go).
+var registryVersions = [...]int{registryVersionV1, registryVersionV2}
 
 // GeneralProjectName is the reserved attribution name of the built-in
 // general store (plan §2); registry entries must not use it. It is the
@@ -49,16 +58,22 @@ var userConfigDir = os.UserConfigDir
 // Project is one registry entry: a case-sensitive name and the full
 // absolute path to the tickets directory (not the project root). The path
 // is stored verbatim: no tilde/env expansion and no automatic Clean.
+// CreatedAt/UpdatedAt are RFC3339 UTC audit timestamps; both are empty for
+// an entry loaded from a v1 registry, which has no timestamps at all.
 type Project struct {
 	Name        string
 	Path        string
 	Description string
+	CreatedAt   string
+	UpdatedAt   string
 }
 
 // Registry is the loaded project registry. An absent registry file loads
-// as an empty Registry, not an error.
+// as an empty Registry, not an error. History is the append-only audit
+// trail; a v1 registry loads with no history at all.
 type Registry struct {
 	Projects []Project
+	History  []HistoryEntry
 }
 
 // RegistryPath returns the registry file location:
@@ -89,12 +104,18 @@ func GeneralStoreDir() (string, error) {
 type registryFile struct {
 	Version  int             `json:"version"`
 	Projects json.RawMessage `json:"projects"`
+	History  json.RawMessage `json:"history"`
 }
 
+// projectJSON is the on-disk entry. The timestamps carry omitempty on
+// purpose: an entry that came from a v1 registry has none and must not gain
+// an invented one when the file is rewritten (plan C4/Q5).
 type projectJSON struct {
 	Name        string `json:"name"`
 	Path        string `json:"path"`
 	Description string `json:"description"`
+	CreatedAt   string `json:"created_at,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
 }
 
 // LoadRegistry reads and strictly validates the registry file. Absent file
@@ -120,7 +141,7 @@ func LoadRegistry() (*Registry, error) {
 	if err := decodeStrict(data, &file); err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrRegistryInvalid, path, err)
 	}
-	if file.Version != registryVersion {
+	if !isRegistryVersion(file.Version) {
 		return nil, fmt.Errorf("%w: %s: %w", ErrRegistryInvalid, path, &RegistryError{
 			Kind: ErrRegistryBadVersion, Version: file.Version,
 			reason: fmt.Sprintf("unsupported version %d", file.Version),
@@ -130,10 +151,25 @@ func LoadRegistry() (*Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrRegistryInvalid, path, err)
 	}
-	if err := validateProjects(projects); err != nil {
+	if err := ValidateProjects(projects); err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrRegistryInvalid, path, err)
 	}
-	return &Registry{Projects: projects}, nil
+	history, err := decodeHistory(file.History)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrRegistryInvalid, path, err)
+	}
+	return &Registry{Projects: projects, History: history}, nil
+}
+
+// isRegistryVersion reports whether v is a schema version this binary can
+// read (registryVersions).
+func isRegistryVersion(v int) bool {
+	for _, accepted := range registryVersions {
+		if v == accepted {
+			return true
+		}
+	}
+	return false
 }
 
 // decodeStrict decodes exactly one JSON value: unknown object fields are
@@ -181,74 +217,9 @@ func decodeProjects(raw json.RawMessage) ([]Project, error) {
 			Name:        strings.TrimSpace(e.Name),
 			Path:        e.Path,
 			Description: e.Description,
+			CreatedAt:   e.CreatedAt,
+			UpdatedAt:   e.UpdatedAt,
 		})
 	}
 	return projects, nil
-}
-
-// validateProjects enforces plan §2: duplicate names are rejected on the
-// normalized value; duplicate physical paths are detected only via sameDir
-// (no string-prefix comparison); the built-in general store path
-// participates in the sameDir duplicate check.
-func validateProjects(projects []Project) error {
-	general, err := GeneralStoreDir()
-	if err != nil {
-		return err
-	}
-	for i, p := range projects {
-		if err := validateProject(i, p); err != nil {
-			return err
-		}
-		if sameDir(p.Path, general) {
-			return &RegistryError{Kind: ErrRegistryDuplicatePath, Path: p.Path,
-				reason: fmt.Sprintf("projects[%d]: path %s is the built-in general store", i, p.Path)}
-		}
-		for j := range i {
-			if projects[j].Name == p.Name {
-				return &RegistryError{Kind: ErrRegistryDuplicateName, Name: p.Name,
-					reason: fmt.Sprintf("projects[%d]: duplicate name %q", i, p.Name)}
-			}
-			if sameDir(projects[j].Path, p.Path) {
-				return &RegistryError{Kind: ErrRegistryDuplicatePath, Path: p.Path,
-					reason: fmt.Sprintf("projects[%d]: path %s duplicates projects[%d]", i, p.Path, j)}
-			}
-		}
-	}
-	return nil
-}
-
-// validateProject checks one entry: nonempty TrimSpace-normalized name
-// without CR/LF or comma ("general" is reserved by exact case), a nonempty
-// absolute path (filepath.IsAbs; no tilde/env expansion, no auto-Clean)
-// and an optional description without CR/LF.
-func validateProject(i int, p Project) error {
-	if p.Name == "" {
-		return &RegistryError{Kind: ErrRegistryInvalidName, Name: p.Name,
-			reason: fmt.Sprintf("projects[%d]: name is empty after TrimSpace", i)}
-	}
-	if strings.ContainsAny(p.Name, "\r\n") {
-		return &RegistryError{Kind: ErrRegistryNameNewline, Name: p.Name,
-			reason: fmt.Sprintf("projects[%d]: name %q contains CR/LF", i, p.Name)}
-	}
-	if strings.Contains(p.Name, ",") {
-		return &RegistryError{Kind: ErrRegistryNameNewline, Name: p.Name,
-			reason: fmt.Sprintf("projects[%d]: name %q contains a comma", i, p.Name)}
-	}
-	if p.Name == GeneralProjectName {
-		return &RegistryError{Kind: ErrRegistryReservedName, Name: p.Name,
-			reason: fmt.Sprintf("projects[%d]: name %q is reserved", i, p.Name)}
-	}
-	if p.Path == "" {
-		return &RegistryError{Kind: ErrRegistryPathRelative, Path: p.Path,
-			reason: fmt.Sprintf("projects[%d]: path is empty", i)}
-	}
-	if !filepath.IsAbs(p.Path) {
-		return &RegistryError{Kind: ErrRegistryPathRelative, Path: p.Path,
-			reason: fmt.Sprintf("projects[%d]: path is not absolute: %s", i, p.Path)}
-	}
-	if strings.ContainsAny(p.Description, "\r\n") {
-		return &RegistryError{Kind: ErrRegistryDescriptionNewline, Desc: p.Description,
-			reason: fmt.Sprintf("projects[%d]: description contains CR/LF", i)}
-	}
-	return nil
 }

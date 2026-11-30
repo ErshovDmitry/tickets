@@ -1,12 +1,12 @@
 ---
 name: ticket-cli
-version: "1.28"
-verified_with_cli: "2.1.0-5-gfa4a1be"
+version: "1.29"
+verified_with_cli: "2.1.0-11-g91c73f0"
 created: 2026-09-04
-modified: 2026-11-30
+modified: 2026-12-01
 type: guide
 tags: [ticket, tickets, t-nnnn, cli, task-tracker, dogfooding]
-description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
+description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores, projects add, projects edit, projects remove, registry audit, project registry, проекты, реестр проектов, аудит реестра. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
 ---
 
 # ticket-cli
@@ -31,7 +31,7 @@ ONE invocation resolves exactly ONE directory through four tiers (first match wi
 | Project | the `tickets/` found by the upward scan or a registry entry | plain commands from inside the project tree: `ticket new "..." -t BUG -p high`, `ticket list`, `ticket set N done "..."` |
 | General | the BUILT-IN general store `os.UserConfigDir()/ticket/tickets/` (Linux `~/.config/ticket/tickets/`, macOS `~/Library/Application Support/ticket/tickets/`, Windows `%APPDATA%\ticket\tickets\`), reserved project name `general` | explicit access only: `ticket -C "$HOME/.config/ticket/tickets" ...`, `TICKETS_DIR`, `ticket show N --project general`, `ticket list --stores general` |
 
-The **project registry** is `ticket.json` next to the general store (`os.UserConfigDir()/ticket/ticket.json`): schema version 1, required `version`/`projects`, absolute paths only, case-sensitive TrimSpace-normalized names, `general` reserved, duplicates refused — the full contract lives in `docs/configuration.md`. The CLI never writes the registry; an absent file is an empty registry. The registry tier runs only when the scan found nothing: the resolver walks the cwd ancestors and picks the entry whose path or project root contains the cwd.
+The **project registry** is `ticket.json` next to the general store (`os.UserConfigDir()/ticket/ticket.json`): schema `version` 1 (accepted and upgraded on the first write) or 2 (written), required `version`/`projects`, absolute paths only, case-sensitive TrimSpace-normalized names, `general` reserved, duplicates refused — the full contract lives in `docs/configuration.md`. The CLI writes the registry through `ticket projects add|edit|remove`; every other command only reads it. An absent file is an empty registry. The registry tier runs only when the scan found nothing: the resolver walks the cwd ancestors and picks the entry whose path or project root contains the cwd.
 
 ```bash
 ticket -C "$HOME/.config/ticket/tickets" init                     # general store, once: store + archive/ + deleted/
@@ -123,6 +123,24 @@ ticket projects
 ```
 
 Prints the registry inventory as the table `PROJECT PATH EXISTS TICKETS STALE DESCRIPTION`: the built-in `general` store first, then the registry entries in JSON order; stale entries are never hidden. `EXISTS` is `yes`/`no`; `TICKETS` is the parsed-ticket count across main+archive+deleted (`-` when the store is missing); `STALE=yes` applies to registry entries only — the built-in general store legitimately does not exist before `init` and is never stale. Missing/moved entries are diagnostics with a stderr warning, NOT an error (exit 0); a broken registry or an undeterminable user config directory is a localized exit 1.
+
+### `projects add` / `projects edit` / `projects remove`
+
+```text
+ticket projects add <name> <path> [--description "<text>"] [--reason "<text>"]
+ticket projects edit <name> [--path "<path>"] [--description "<text>"] --reason "<text>"
+ticket projects remove <name> --reason "<text>"
+```
+
+These are the ONLY commands that write the registry (`os.UserConfigDir()/ticket/ticket.json`); every other command reads it. `add` appends an entry, `edit` rewrites only the fields the flags name, `remove` drops the entry — each one appends an audit record (`at`/`action`/`project`/`reason`/`actor`/`changes`) and refreshes `updated_at`.
+
+- 🔴 `--reason` is REQUIRED for `edit` and `remove`: absent or blank after `TrimSpace` is exit 1 and nothing is written. For `add` it is optional and an empty one becomes the localized default reason.
+- `edit` needs at least one of `--path`/`--description` (exit 1 otherwise) and an edit that changes no field is refused (exit 1) with the file untouched. `created_at` is preserved — empty for an entry inherited from a version 1 registry, which renders as the localized `unknown`; backfilling would falsify the history.
+- Flags are the SEPARATED `--flag <value>` form only: `--flag=<value>` is an unknown flag (exit 1), a repeated flag keeps the LAST value, and the value is consumed blindly, so a value that looks like a flag is still the value. Which flags exist depends on the subcommand — `add` takes `--description`/`--reason` (its path is a positional), `edit` takes all three, `remove` only `--reason`; an unsupported flag is `unknown flag` (exit 1), never silently ignored. A surplus positional is `unknown flag` too; a missing one prints the usage document (exit 1).
+- Names and paths are validated on every write by the same rules the loader applies: the name is TrimSpace-normalized, non-empty, without CR/LF or a comma and never `general`; the path is non-empty and ABSOLUTE — no tilde or `$VAR` expansion, no automatic `Clean`; a duplicate name, a directory already used by another entry (directory identity, not string prefix) or the built-in general store is refused (exit 1). A broken registry is refused BEFORE it is replaced: the bytes stay intact.
+- A write replaces the file through a temp file renamed over the original and the read-modify-write is serialized by an OS lock on `ticket.json.lock`, so two concurrent writers do not lose updates; on Unix the file is `0600`.
+- 🔴 Downgrade hazard: the registry becomes `version: 2` on the FIRST write and an older binary refuses that version. Upgrade the binary before writing.
+- Exit codes: `0` success (a localized `... added|updated (created ..., updated ...)` line, or `... removed` without timestamps, on stdout); `1` for every refusal — usage, validation, unknown project, no change, broken registry, failed write.
 
 ### `stores`
 
@@ -371,3 +389,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-11-27 | Release v2.1.0 published (tag on commit `0bd2ce7`); the skill still cited the pre-release branch build `2.0.3-10-g3f7883f` | Re-verified every documented behaviour against the published binary `ticket version 2.1.0` (`~/bin/ticket`) in a `/tmp` sandbox: `comment`/`section set`/`show --section`/`show --json` syntax and exit codes, the payload rules (empty comment refused, empty section cleared, heading guard, strict `--json`, `--schema`), the deleted-ticket refusals (`set`/`edit`/`comment`/`section` exit 1, `list deleted` the only showing mode) and the `TICKET_LOCK_TIMEOUT` fallbacks — all match the text, no wording changes; the actual `ticket help` body is byte-identical to the RU/EN templates at `0bd2ce7`; `verified_with_cli` set to `2.1.0` | 1.27 |
 | 2026-11-30 | T-0249: the project registry, the built-in general store, the four-tier resolution and the new commands (`projects`, `stores`, `list --all-projects`/`--stores`, `show --project`) were undocumented; "Store scopes" still described the `~/.config/tickets` convention with the `-P general` workaround | Rewrote "Store scopes" for the built-in general store (`os.UserConfigDir()/ticket/tickets/`, automatic `general` attribution, no fallback/no auto-init) and the registry tier; documented `projects`/`stores`, the multi-store list mode (STORE column, no dedup, no multi `--json`) and `show --project` (split-only store selector vs the `-P` metadata flag); added the exit-code paragraph for the new commands; verified against the build `2.1.0-4-g16c1915` (`ticket help` body byte-identical to the repo `reference.md` fence, `diff` exit 0) | 1.28 |
 | 2026-11-30 | T-0249 final build re-verification | verified_with_cli → 2.1.0-5-gfa4a1be (help↔reference diff 0) | 1.28 |
+| 2026-12-01 | T-0255: the registry was documented as read-only (the CLI was described as not touching it), and `projects add\|edit\|remove` were undocumented | Rewrote the registry paragraph (the CLI writes it, absent file = empty registry, schema 1 accepted / 2 written) and added the `projects add/edit/remove` section: required `--reason` for `edit`/`remove`, per-subcommand flags, separated `--flag <value>` form, name/path validation, `0600`+lock+temp-rename write, v2 downgrade hazard, exit codes; `reference.md` fence re-synced to `usage.ru.txt` (help↔reference diff 0) | 1.29 |

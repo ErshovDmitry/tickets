@@ -139,7 +139,7 @@ func TestLoadRegistryInvalidDocument(t *testing.T) {
 		{"trailing ]", `{"version":1,"projects":[]}]`, "trailing data"},
 		{"trailing }", `{"version":1,"projects":[]}}`, "trailing data"},
 		{"version 0 (missing)", `{"projects":[]}`, "unsupported version 0"},
-		{"version 2", `{"version":2,"projects":[]}`, "unsupported version 2"},
+		{"version 3", `{"version":3,"projects":[]}`, "unsupported version 3"},
 		{"projects absent", `{"version":1}`, `"projects" is required`},
 		{"projects null", `{"version":1,"projects":null}`, `"projects" is required`},
 		{"projects non-array", `{"version":1,"projects":{}}`, `"projects" is required`},

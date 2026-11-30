@@ -1,8 +1,8 @@
 ---
 name: ticket-cli-reference
-version: "1.22"
+version: "1.23"
 created: 2026-09-04
-modified: 2026-11-30
+modified: 2026-12-01
 type: reference
 tags: [ticket, cli, help, reference]
 description: "Verbatim `ticket help` output (RU) — full command reference."
@@ -118,6 +118,12 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
   ticket projects
       реестр проектов: таблица PROJECT PATH EXISTS TICKETS STALE DESCRIPTION (general первой, затем порядок JSON; устаревшие записи не скрываются);
       отсутствующий/переехавший проект — диагностика, не ошибка (код 0); битый реестр — локализованная ошибка (код 1)
+  ticket projects add <имя> <путь> [--description "<текст>"] [--reason "<текст>"]
+      добавить запись и её аудит-запись; путь сохраняется как есть (без раскрытия ~ и $VAR, без автоматического clean) и должен быть абсолютным; имя обрезается по краям, должно быть уникальным, не может быть "general", а его каталог не должен совпадать ни с другой записью (идентичность каталога, не строковый префикс), ни со встроенным стором general (код 1); --description опционален и берётся буквально; --reason здесь опционален (локализованное значение по умолчанию); битый реестр или сбой записи — код 1
+  ticket projects edit <имя> [--path "<путь>"] [--description "<текст>"] --reason "<текст>"
+      переписать только те поля, что названы флагами: --reason обязателен (нет или пусто после TrimSpace — код 1), и нужен хотя бы один из --path/--description (код 1); неизвестное имя (код 1) или правка, не меняющая ни одного поля (код 1), оставляют файл нетронутым; created_at сохраняется (пусто для записи v1), updated_at получает новую метку; флаги только раздельные — слитная форма --flag=<значение> это неизвестный флаг (код 1), повтор флага оставляет последнее значение
+  ticket projects remove <имя> --reason "<текст>"
+      удалить запись и дописать аудит-запись с её удалёнными полями; --reason обязателен (нет или пусто — код 1), неизвестное имя — код 1; любая запись сохраняет version 2 и заменяет файл через временный файл под ticket.json.lock; реестр v1 повышается при первой записи, а старые бинари version 2 не читают — сначала обновите бинарь, потом пишите
   ticket stores
       диагностика выбранного стора: строка selected=<проект|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->,
       затем general и записи реестра с exists/stale; неразрешённый обычный стор — диагностика (код 0), не ошибка
@@ -166,3 +172,4 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
 | 2026-11-25 | T-0240 final pass (F5): the exit-code paragraph named only `set`/`edit` as refusing a deleted ticket, although `comment`/`section set` share the same `deletedGuard` | Re-synced the fenced help with the corrected RU template (the deleted-refusal phrase now names `set`/`edit`/`comment`/`section`); byte parity with `internal/cli/templates/usage.ru.txt` re-verified (`usage_registry_test`) | 1.20 |
 | 2026-11-27 | Release v2.1.0 published (tag on commit `0bd2ce7`) | Re-verified the fence against the release: the body is byte-identical to `internal/cli/templates/usage.ru.txt` at `0bd2ce7` and to the actual `ticket help` of the published binary `ticket version 2.1.0` (version line excluded, `diff` exit 0); the fence itself left untouched; `modified` refreshed | 1.21 |
 | 2026-11-30 | T-0249: the help gained the `projects`/`stores` blocks, the `list` `--all-projects`/`--stores` flags, the `show --project` selector and the registry tier in the tickets-dir discovery line | Fence re-synced with `internal/cli/templates/usage.ru.txt` by the T-0249 code wave; verified byte-identical (version line excluded) to the actual `ticket help` of the build `2.1.0-4-g16c1915` (`diff` exit 0); `modified` refreshed | 1.22 |
+| 2026-12-01 | T-0255: the help gained the `projects add`/`projects edit`/`projects remove` blocks (the registry write commands with their audit records) | Fence re-synced with `internal/cli/templates/usage.ru.txt` by the T-0255 code wave; verified byte-identical (version line excluded) to the actual `ticket help` of the build `2.1.0-11-g91c73f0` (`diff` exit 0); `modified` refreshed | 1.23 |

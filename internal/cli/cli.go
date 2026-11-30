@@ -180,15 +180,27 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 		// a tickets dir first, while projects/stores must work from an
 		// unresolvable cwd. Output is localized, so the case sits after i18n
 		// init and lang resolution, beside update-check.
-		if len(args) > 1 {
-			if args[1] == "-h" || args[1] == "--help" {
-				return printUsage(stdout, stderr, lang)
-			}
-			printUsage(stdout, stderr, lang)
-			return exitError
+		// T-0255: `projects` gains the write subcommands add|edit|remove
+		// (LOCK L1); they are routed HERE for the same reason — the write
+		// path locates the registry itself and never needs a store. Bare
+		// `projects` stays the read-only inventory, any other token stays a
+		// usage error, `stores` keeps its extra-args refusal.
+		if len(args) > 1 && (args[1] == "-h" || args[1] == "--help") {
+			return printUsage(stdout, stderr, lang)
 		}
 		if cmd == "projects" {
+			if len(args) > 1 && isProjectsSubcommand(args[1]) {
+				return cmdProjectsWrite(lang, args[1], args[2:], stdout, stderr)
+			}
+			if len(args) > 1 {
+				printUsage(stdout, stderr, lang)
+				return exitError
+			}
 			return cmdProjects(lang, stdout, stderr)
+		}
+		if len(args) > 1 {
+			printUsage(stdout, stderr, lang)
+			return exitError
 		}
 		return cmdStores(env, flagDir, lang, stdout, stderr)
 	case "new", "list", "show", "set", "archive", "recover", "delete", "normalize", "edit", "comment", "section":

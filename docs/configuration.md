@@ -104,26 +104,52 @@ TICKET_LOG=$HOME/ticket.log ticket list
 
 ## Project registry (`ticket.json`)
 
-The registry is a JSON file the CLI only reads — never writes. Location: `os.UserConfigDir()/ticket/ticket.json` (Linux `~/.config/ticket/ticket.json`, macOS `~/Library/Application Support/ticket/ticket.json`, Windows `%APPDATA%\ticket\ticket.json` — see [installation.md](installation.md)). The built-in **general store** sits next to it at `os.UserConfigDir()/ticket/tickets/` under the reserved project name `general`; it is never selected implicitly (no fallback, no auto-init).
+The registry is a JSON file at `os.UserConfigDir()/ticket/ticket.json` (Linux `~/.config/ticket/ticket.json`, macOS `~/Library/Application Support/ticket/ticket.json`, Windows `%APPDATA%\ticket\ticket.json` — see [installation.md](installation.md)). The CLI writes it through `ticket projects add|edit|remove`, and the inventory commands (`ticket projects` without arguments, `ticket stores`) plus the resolver only read it. The built-in **general store** sits next to it at `os.UserConfigDir()/ticket/tickets/` under the reserved project name `general`; it is never selected implicitly (no fallback, no auto-init).
 
-Schema version 1:
+Schema version 2 — what every write produces:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "projects": [
     {
       "name": "alpha",
       "path": "/home/alice/work/alpha/tickets",
-      "description": "Alpha tracker"
+      "description": "Alpha tracker",
+      "created_at": "2026-11-13T09:12:44Z",
+      "updated_at": "2026-11-13T09:12:44Z"
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-11-13T09:12:44Z",
+      "action": "add",
+      "project": "alpha",
+      "reason": "no reason given",
+      "actor": "alice",
+      "changes": [
+        { "field": "name", "from": "", "to": "alpha" },
+        { "field": "path", "from": "", "to": "/home/alice/work/alpha/tickets" },
+        { "field": "description", "from": "", "to": "Alpha tracker" }
+      ]
     }
   ]
 }
 ```
 
+`history` is optional on read (a v1 file has none) and records are only ever appended.
+
+**Writing the registry.** `ticket projects add <name> <path> [--description <text>] [--reason <text>]` appends an entry, `ticket projects edit <name> [--path <path>] [--description <text>] --reason <text>` rewrites only the fields named by the flags, and `ticket projects remove <name> --reason <text>` drops an entry. `--reason` is required for `edit` and `remove` (absent or blank after trimming is exit 1) and optional for `add`, whose record gets the localized default `no reason given`. `edit` refuses a write that changes no field (exit 1, file untouched).
+
+Every successful write appends one audit record to `history`: `at` (RFC3339, UTC), `action` (`add`, `edit`, `remove`), `project` (the project **name**, never the path), `reason`, `actor` (`os/user.Current().Username`, the literal `unknown` when unavailable) and `changes` (`field`/`from`/`to` — `add` records the created values, `remove` a snapshot as value → `""`, `edit` only the differing fields in the order `path`, `description`). Entry timestamps are `created_at` (preserved by `edit`, empty for a v1 entry) and `updated_at` (the new stamp).
+
+A write creates the config directory when missing and then runs one read-modify-write cycle under the exclusive lock `ticket.json.lock` in the same directory (`internal/lock.Acquire`), so concurrent writers are serialized; the lock file itself stays on disk after release. The new content goes to a temp file and is atomically renamed over `ticket.json`, so a crash never leaves a half-written registry, and a failed mutation — a broken registry included — leaves the file byte-identical and exits 1: a registry the CLI cannot read is never overwritten. On Unix the file is `0600` and a created directory `0700`; on Windows these bits do not apply and the file inherits the ACL of `%APPDATA%`.
+
+**Version 1 compatibility.** Reading accepts both versions: a v1 file (`version: 1`, entries without `created_at`/`updated_at`) loads unchanged, and `ticket projects edit` on such an entry prints the localized `unknown` in place of its empty `created_at`. Writing always produces version 2 and the upgrade happens on the first write — there is no separate migration command and no forced migration. The downgrade risk is real and one-way: a binary that only knows v1 refuses a v2 registry (`unsupported version 2`, exit 1), so upgrade the binary before writing and never point an older `ticket` at a registry a newer one has rewritten.
+
 `path` is the full absolute path to the tickets directory itself, not the project root. Loading is strict:
 
-- `version` (must be `1`) and `projects` are required. An absent `projects` key, an explicit `null` and a non-array are configuration errors; `[]` is an empty registry. Unknown fields and trailing JSON after the object are rejected.
+- `version` (must be `1` or `2` — every version this binary can read) and `projects` are required. An absent `projects` key, an explicit `null` and a non-array are configuration errors; `[]` is an empty registry. Unknown fields and trailing JSON after the object are rejected.
 - `name`: non-empty after trimming surrounding whitespace, no CR/LF and no comma; names are case-sensitive and TrimSpace-normalized on load (the normalized value is used for matching and output). `general` is reserved. Duplicate names and two names mapping to the same physical directory (`sameDir`) are configuration errors, and a `projects` entry pointing at the built-in general store is rejected the same way.
 - `path`: non-empty and absolute (`filepath.IsAbs`). There is no tilde or environment-variable expansion and no automatic cleaning — the path is stored verbatim.
 - `description`: optional, but no CR/LF.

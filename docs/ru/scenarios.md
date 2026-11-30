@@ -39,17 +39,10 @@ ticket list all -P otherproj
 Реестр (`ticket.json`) и встроенный общий стор описаны в [installation.md](installation.md) и [configuration.md](configuration.md). Типовая настройка: зарегистрировать каждый активный проект, а кросс-проектные заметки держать в `general`.
 
 ```bash
-# пишем реестр вручную, один раз (пример для Linux)
-mkdir -p ~/.config/ticket
-cat > ~/.config/ticket/ticket.json <<'EOF'
-{
-  "version": 1,
-  "projects": [
-    { "name": "alpha", "path": "/home/user/work/alpha/tickets" },
-    { "name": "beta",  "path": "/home/user/work/beta/tickets" }
-  ]
-}
-EOF
+# регистрируем проекты, один раз — реестр пишет сам CLI
+# (путь — абсолютный путь именно к каталогу тикетов, не к корню проекта)
+ticket projects add alpha /home/user/work/alpha/tickets
+ticket projects add beta /home/user/work/beta/tickets
 
 # создаём общий стор, один раз — явно, никогда автоматически
 ticket -C ~/.config/ticket/tickets init
@@ -69,7 +62,7 @@ ticket show 7 --project beta    # прочитать тикет из стора 
 
 - Тир реестра только ДОБАВЛЯЕТ резолюцию изнутри дерева проекта, чей стор не нашёл восходящий поиск; `-C`, `TICKETS_DIR` и scan всегда выигрывают. Общий стор никогда не fallback — доступ к нему только явный.
 - Мутации остаются односторовыми: `ticket set`/`edit`/`comment`/`section set`/`archive`/`delete` селекторов стора не получают. Запускайте их изнутри проекта (тир реестра его резолвит) или указывайте стор явно: `ticket -C ~/.config/ticket/tickets set 7 done "исправлено"`.
-- Переехавший проект показывается как `stale=yes` в `ticket projects` и отклоняется с диагностикой «переехал/удалён» в `show --project` — исправьте путь в `ticket.json` вручную; автоматически ничего не чинится.
+- Переехавший проект показывается как `stale=yes` в `ticket projects` и отклоняется с диагностикой «переехал/удалён» в `show --project` — автоматически ничего не чинится: укажите новый путь командой `ticket projects edit <имя> --path <новый-путь> --reason "<причина>"` или удалите запись командой `ticket projects remove <имя> --reason "<причина>"`.
 
 ## Работа с архивом
 
