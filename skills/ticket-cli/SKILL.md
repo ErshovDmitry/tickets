@@ -1,7 +1,7 @@
 ---
 name: ticket-cli
 version: "1.28"
-verified_with_cli: "2.1.0-4-g16c1915"
+verified_with_cli: "2.1.0-5-gfa4a1be"
 created: 2026-09-04
 modified: 2026-11-30
 type: guide
@@ -370,3 +370,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-11-25 | T-0240 review pass 2: the frontmatter still cited `2.0.3-8-g3615465` although the text carries the `1391e13` edits, and the installed-copy policy named only the PATH binary | Re-verified SKILL.md and the installed reference.md against the binary built from branch `feat/t-0240-0241-cli-sections-json` at `3f7883f` (`2.0.3-10-g3f7883f`): `ticket help` body byte-identical to the RU template, unknown-fields refusal didactic (fields + format + example); the policy now names the PATH release or a recorded branch build as the snapshot source; `verified_with_cli` refreshed | 1.26 |
 | 2026-11-27 | Release v2.1.0 published (tag on commit `0bd2ce7`); the skill still cited the pre-release branch build `2.0.3-10-g3f7883f` | Re-verified every documented behaviour against the published binary `ticket version 2.1.0` (`~/bin/ticket`) in a `/tmp` sandbox: `comment`/`section set`/`show --section`/`show --json` syntax and exit codes, the payload rules (empty comment refused, empty section cleared, heading guard, strict `--json`, `--schema`), the deleted-ticket refusals (`set`/`edit`/`comment`/`section` exit 1, `list deleted` the only showing mode) and the `TICKET_LOCK_TIMEOUT` fallbacks — all match the text, no wording changes; the actual `ticket help` body is byte-identical to the RU/EN templates at `0bd2ce7`; `verified_with_cli` set to `2.1.0` | 1.27 |
 | 2026-11-30 | T-0249: the project registry, the built-in general store, the four-tier resolution and the new commands (`projects`, `stores`, `list --all-projects`/`--stores`, `show --project`) were undocumented; "Store scopes" still described the `~/.config/tickets` convention with the `-P general` workaround | Rewrote "Store scopes" for the built-in general store (`os.UserConfigDir()/ticket/tickets/`, automatic `general` attribution, no fallback/no auto-init) and the registry tier; documented `projects`/`stores`, the multi-store list mode (STORE column, no dedup, no multi `--json`) and `show --project` (split-only store selector vs the `-P` metadata flag); added the exit-code paragraph for the new commands; verified against the build `2.1.0-4-g16c1915` (`ticket help` body byte-identical to the repo `reference.md` fence, `diff` exit 0) | 1.28 |
+| 2026-11-30 | T-0249 final build re-verification | verified_with_cli → 2.1.0-5-gfa4a1be (help↔reference diff 0) | 1.28 |
