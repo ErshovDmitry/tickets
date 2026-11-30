@@ -121,13 +121,7 @@ func writeRegistry(path string, registry *Registry) error {
 func marshalRegistry(registry *Registry) ([]byte, error) {
 	projects := make([]projectJSON, 0, len(registry.Projects))
 	for _, p := range registry.Projects {
-		projects = append(projects, projectJSON{
-			Name:        p.Name,
-			Path:        p.Path,
-			Description: p.Description,
-			CreatedAt:   p.CreatedAt,
-			UpdatedAt:   p.UpdatedAt,
-		})
+		projects = append(projects, projectJSON(p))
 	}
 	history := registry.History
 	if history == nil {
