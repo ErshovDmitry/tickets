@@ -82,7 +82,7 @@ func TestStoresRegistryTier(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("stores = %d, want 0; stderr: %q", code, stderr)
 	}
-	want := fmt.Sprintf("selected=alpha tier=registry path=%s", entryPath)
+	want := fmt.Sprintf("selected=alpha tier=registry path=%s", mustEval(t, entryPath))
 	first := strings.SplitN(out, "\n", 2)[0]
 	if first != want {
 		t.Errorf("first line = %q, want %q", first, want)

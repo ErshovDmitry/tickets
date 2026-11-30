@@ -106,7 +106,7 @@ func LoadRegistry() (*Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the path comes from RegistryPath() = os.UserConfigDir()/ticket/ticket.json (a fixed filename in the user config dir, not user input); the CLI has no elevated privileges
 	if errors.Is(err, fs.ErrNotExist) {
 		return &Registry{}, nil
 	}
