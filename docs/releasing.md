@@ -7,7 +7,7 @@ Commands below use `v2.0.1` as the example version — substitute the version yo
 ## Prerequisites
 
 - The final `origin/main` commit is fixed (the changelog PR is merged) and CI is green on it: Lint, Build (ubuntu/macos/windows), Security audit.
-- `gofmt -l .` is empty, `go vet ./...` and `go test ./...` are clean (the deploy gate in `DEPLOY.md`).
+- `gofmt -l .` is empty, `go vet ./...` and `go test ./...` are clean, and gosec v2.30.0 reports `Issues: 0` (the deploy gate in `DEPLOY.md`).
 - The release GPG key `6AB4D0E6AA282FC9` is present in the local keyring (`gpg --list-keys 6AB4D0E6AA282FC9`).
 - Commits stay SSH-signed with the ai-base key through the TPM2-backed ssh-agent, as configured globally. Do **not** change the global git config for the release: tag signing uses per-command OpenPGP overrides (below), because the global `gpg.format` is `ssh` for commits.
 

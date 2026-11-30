@@ -7,7 +7,7 @@
 ## Предварительные условия
 
 - Зафиксирован финальный коммит `origin/main` (PR changelog смержен), и CI на нём зелёный: Lint, Build (ubuntu/macos/windows), Security audit.
-- `gofmt -l .` пуст, `go vet ./...` и `go test ./...` чистые (гейт деплоя из `DEPLOY.md`).
+- `gofmt -l .` пуст, `go vet ./...` и `go test ./...` чистые, а gosec v2.30.0 сообщает `Issues: 0` (гейт деплоя из `DEPLOY.md`).
 - Релизный GPG-ключ `6AB4D0E6AA282FC9` есть в локальном keyring (`gpg --list-keys 6AB4D0E6AA282FC9`).
 - Коммиты остаются подписанными SSH-ключом ai-base через TPM2-backed ssh-agent, как настроено глобально. **Не** меняйте глобальный git config ради релиза: подпись тега использует per-command OpenPGP-переопределения (ниже), потому что глобальный `gpg.format` — `ssh` для коммитов.
 

@@ -46,6 +46,8 @@ Must be clean before a commit, green before marking work done:
 ```bash
 gofmt -l . && go vet ./...      # must be clean before commit
 go test ./...                   # must be green before marking done
+go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0   # install gosec (same version as CI)
+"$(go env GOPATH)/bin/gosec" -exclude-rules='internal/store/tmpfile\.go$:G304,G302;internal/store/store_lock\.go$:G304,G302;internal/store/safeopen_open_unix\.go$:G304;internal/store/probe\.go$:G304;internal/lock/lock\.go$:G304;internal/store/archive\.go$:G301;internal/cli/cmd_init\.go$:G301;internal/store/safeopen\.go$:G104;internal/cli/log\.go$:G304;internal/releasecheck/cache\.go$:G304' ./...   # must report Issues: 0; same exclusions as .github/workflows/ci.yml (job Lint)
 ```
 
 ## Agent worktrees
