@@ -201,6 +201,20 @@ type dict struct {
 	hdrDescription                string // no placeholders (table header)
 	hdrStore                      string // no placeholders (table header)
 	storesLine                    string // 3 %s: selected project, tier, path
+
+	// T-0255: registry write path and audit messages (add/edit/remove, the
+	// audit reason and the timestamp fallback). Runtime access lives in
+	// i18n_registry_write_messages.go via getDict.
+	errRegistryReasonRequired  string // 1 %s: the subcommand name
+	errRegistryWriteFailed     string // 1 %s: config path, 1 %v: cause
+	errRegistryProjectNotFound string // 1 %s: the unknown project name
+	errRegistryNoFields        string // no placeholders
+	errRegistryNoChange        string // 1 %s: the unchanged project name
+	msgRegistryAdded           string // 3 %s: name, created_at, updated_at
+	msgRegistryUpdated         string // 3 %s: name, created_at, updated_at
+	msgRegistryRemoved         string // 1 %s: the removed project name
+	registryReasonDefault      string // no placeholders (stored audit reason)
+	registryTimestampUnknown   string // no placeholders (empty timestamp)
 }
 
 // Init error classes returned (wrapped) by loadFromFS and stored by the

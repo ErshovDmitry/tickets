@@ -90,7 +90,7 @@
   "errWritePayloadHeading": "ticket: payload line %d is a markdown heading and would escape its section",
   "errWriteSectionNotEditable": "ticket: cannot write section %s (editable sections: %s)",
 
-  "errRegistryBadVersion": "ticket: unsupported registry version %d (expected 1)",
+  "errRegistryBadVersion": "ticket: unsupported registry version %d (expected 1 or 2)",
   "errRegistryProjectsMissing": "ticket: registry is missing the projects key",
   "errRegistryProjectsNull": "ticket: registry projects is null",
   "errRegistryProjectsNotArray": "ticket: registry projects is not an array",
@@ -125,5 +125,16 @@
   "hdrStale": "STALE",
   "hdrDescription": "DESCRIPTION",
   "hdrStore": "STORE",
-  "storesLine": "selected=%s tier=%s path=%s"
+  "storesLine": "selected=%s tier=%s path=%s",
+
+  "errRegistryReasonRequired": "ticket: --reason is required for ticket projects %s",
+  "errRegistryWriteFailed": "ticket: cannot write registry %s: %v",
+  "errRegistryProjectNotFound": "ticket: no such project in the registry: %s",
+  "errRegistryNoFields": "ticket: ticket projects edit needs at least one of --path or --description",
+  "errRegistryNoChange": "ticket: project %s: no fields changed",
+  "msgRegistryAdded": "ticket: project %s added (created %s, updated %s)",
+  "msgRegistryUpdated": "ticket: project %s updated (created %s, updated %s)",
+  "msgRegistryRemoved": "ticket: project %s removed",
+  "registryReasonDefault": "no reason given",
+  "registryTimestampUnknown": "unknown"
 }

@@ -51,7 +51,7 @@ func TestProjectsRegistryErrorMessages(t *testing.T) {
 		body    string
 		wantErr string
 	}{
-		{"bad version", `{"version":2,"projects":[]}`, "ticket: unsupported registry version 2 (expected 1)"},
+		{"bad version", `{"version":3,"projects":[]}`, "ticket: unsupported registry version 3 (expected 1 or 2)"},
 		{"projects missing", `{"version":1}`, "ticket: registry is missing the projects key"},
 		{"projects null", `{"version":1,"projects":null}`, "ticket: registry projects is null"},
 		{"projects not array", `{"version":1,"projects":{}}`, "ticket: registry projects is not an array"},
@@ -133,7 +133,7 @@ func TestProjectsRegistryErrorMessagesRU(t *testing.T) {
 		body    string
 		wantErr string
 	}{
-		{"bad version", `{"version":2,"projects":[]}`, "ticket: неподдерживаемая версия реестра 2 (ожидается 1)"},
+		{"bad version", `{"version":3,"projects":[]}`, "ticket: неподдерживаемая версия реестра 3 (ожидается 1 или 2)"},
 		{"duplicate name", `{"version":1,"projects":[{"name":"alpha","path":` + strconv.Quote(absA) + `},{"name":"alpha","path":` + strconv.Quote(absB) + `}]}`, "ticket: дубликат имени проекта в реестре: alpha"},
 		{"unknown field", `{"version":1,"projects":[],"extra":1}`, "ticket: неизвестное поле реестра: extra"},
 	}

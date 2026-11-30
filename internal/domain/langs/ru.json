@@ -90,7 +90,7 @@
   "errWritePayloadHeading": "ticket: строка %d в payload — markdown-заголовок, текст вышел бы за пределы секции",
   "errWriteSectionNotEditable": "ticket: нельзя записать секцию %s (редактируемые секции: %s)",
 
-  "errRegistryBadVersion": "ticket: неподдерживаемая версия реестра %d (ожидается 1)",
+  "errRegistryBadVersion": "ticket: неподдерживаемая версия реестра %d (ожидается 1 или 2)",
   "errRegistryProjectsMissing": "ticket: в реестре отсутствует ключ projects",
   "errRegistryProjectsNull": "ticket: в реестре projects — null",
   "errRegistryProjectsNotArray": "ticket: в реестре projects — не массив",
@@ -125,5 +125,16 @@
   "hdrStale": "УСТАРЕЛ",
   "hdrDescription": "ОПИСАНИЕ",
   "hdrStore": "ХРАНИЛИЩЕ",
-  "storesLine": "выбрано=%s тир=%s путь=%s"
+  "storesLine": "выбрано=%s тир=%s путь=%s",
+
+  "errRegistryReasonRequired": "ticket: для ticket projects %s обязателен --reason",
+  "errRegistryWriteFailed": "ticket: не удалось записать реестр %s: %v",
+  "errRegistryProjectNotFound": "ticket: такого проекта нет в реестре: %s",
+  "errRegistryNoFields": "ticket: ticket projects edit требует хотя бы один из флагов --path или --description",
+  "errRegistryNoChange": "ticket: проект %s: ни одно поле не изменилось",
+  "msgRegistryAdded": "ticket: проект %s добавлен (создан %s, изменён %s)",
+  "msgRegistryUpdated": "ticket: проект %s изменён (создан %s, изменён %s)",
+  "msgRegistryRemoved": "ticket: проект %s удалён",
+  "registryReasonDefault": "причина не указана",
+  "registryTimestampUnknown": "неизвестно"
 }

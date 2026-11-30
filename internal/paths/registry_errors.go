@@ -50,6 +50,15 @@ var (
 
 	// ErrRegistryRead marks a registry file read failure.
 	ErrRegistryRead = errors.New("registry: read failed")
+
+	// ErrRegistryWrite marks a registry write failure: an unusable config
+	// directory, a lock failure, a temp-file failure or a failed rename. The
+	// target file is never left half-written (registry_write.go).
+	ErrRegistryWrite = errors.New("registry: write failed")
+
+	// ErrRegistryNoChange marks an edit that would change no field; the write
+	// is refused before the file is touched.
+	ErrRegistryNoChange = errors.New("registry: no changed fields")
 )
 
 // RegistryError is the typed registry failure. Kind is one of the granular

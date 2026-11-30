@@ -36,10 +36,23 @@ The CLI keeps its configuration in the per-user config directory (`os.UserConfig
 
 Two things live there:
 
-- **The project registry** — `ticket.json`, a JSON file that maps project names to the absolute paths of their tickets directories. It is the fourth resolution tier: when no explicit flag/env override and no upward scan match, the CLI walks the current directory's ancestors and picks the registry entry whose path (or project root) contains the current directory. The registry is never created or edited by the CLI — you write it by hand; the file format is specified in [configuration.md](configuration.md). An absent registry file is an empty registry, not an error.
+- **The project registry** — `ticket.json`, a JSON file that maps project names to the absolute paths of their tickets directories. It is the fourth resolution tier: when no explicit flag/env override and no upward scan match, the CLI walks the current directory's ancestors and picks the registry entry whose path (or project root) contains the current directory. The CLI both reads and writes it: `ticket projects add|edit|remove` maintain the file, while `ticket projects` without arguments and the resolver only read it. The file format — schema version 2 with per-entry timestamps and an append-only `history` audit trail — is specified in [configuration.md](configuration.md). An absent registry file is an empty registry, not an error.
 - **The built-in general store** — `tickets/` next to the registry file, attributed to the reserved project name `general`. It is NOT a fallback: the resolver never selects it implicitly. Access it explicitly with `-C <path>`, `TICKETS_DIR`, `ticket show N --project general` or `ticket list --stores general`. `ticket init` creates it only when pointed at it explicitly (`ticket -C <path> init`); there is no auto-initialization.
 
 Both paths follow `os.UserConfigDir()`, so on Windows the config and the general store live under `%APPDATA%` (roaming), while the update-check cache stays under `%LOCALAPPDATA%` and does not move. If the user config directory cannot be determined at all (no `%APPDATA%`/`$HOME`), the registry is treated as unavailable: resolution degrades exactly as with a broken registry, and the general store reports `exists=no`.
+
+## Maintaining the registry
+
+Register a project once, then run `ticket` from anywhere inside it:
+
+```bash
+# absolute path to the tickets directory itself, not the project root
+ticket projects add alpha /home/alice/work/alpha/tickets --description "Alpha tracker"
+ticket projects edit alpha --path /mnt/data/alpha/tickets --reason "moved to the new disk"
+ticket projects remove alpha --reason "project archived"
+```
+
+`--reason` is required for `edit` and `remove` (an absent or blank reason is exit 1) and optional for `add`. Every write upgrades the file to schema version 2 and appends one audit record to `history`, is serialized against concurrent writers by `ticket.json.lock` in the config directory, and replaces the file atomically — a broken registry is refused with exit 1 and never overwritten. The owner-only file mode `0600`/`0700` applies on Unix only. A registry once written in version 2 cannot be read by an older binary that knows only version 1, so upgrade the binary before writing. Validation rules and the full schema: [configuration.md](configuration.md).
 
 ## Migration note
 

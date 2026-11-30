@@ -100,6 +100,12 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
   ticket projects
       the project registry: the PROJECT PATH EXISTS TICKETS STALE DESCRIPTION table (general first, then JSON order; stale entries are never hidden);
       a missing/moved project is diagnostics, not an error (exit 0); a broken registry is a localized error (exit 1)
+  ticket projects add <name> <path> [--description "<text>"] [--reason "<text>"]
+      append an entry and its audit record; the path is stored verbatim (no ~ or $VAR expansion, no automatic clean) and must be absolute; the name is trimmed, must be unique, must not be "general", and its directory must differ from every other entry (directory identity, not string prefix) and from the built-in general store (exit 1); --description is optional and taken literally; --reason is optional here (localized default); a broken registry or a failed write is exit 1
+  ticket projects edit <name> [--path "<path>"] [--description "<text>"] --reason "<text>"
+      rewrite only the fields the flags name: --reason is required (absent or blank after trimming: exit 1) and at least one of --path/--description is required (exit 1); an unknown name (exit 1) or an edit that changes no field (exit 1) leaves the file untouched; created_at is preserved (empty for a v1 entry), updated_at is the new stamp; flags are separated values only — the glued --flag=<value> form is an unknown flag (exit 1), a repeated flag keeps the last value
+  ticket projects remove <name> --reason "<text>"
+      drop the entry and append the audit record of its removed fields; --reason is required (exit 1 when absent or blank), an unknown name is exit 1; every write stores version 2 and replaces the file via a temp file renamed under a ticket.json.lock; a v1 registry is upgraded on the first write and older binaries refuse version 2, so upgrade the binary before writing
   ticket stores
       the selected-store diagnostics: the line selected=<project|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->,
       then general and the registry entries with exists/stale; an unresolved ordinary store is diagnostics (exit 0), not an error
