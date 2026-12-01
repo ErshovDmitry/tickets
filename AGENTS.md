@@ -61,6 +61,16 @@ Orchestrator — assigned 2026-09-03 (до этого Coordinator, 2026-09-02). 
 
 **Two-level hierarchy (user ruling 2026-09-05):** root session = **Orchestrator** (`config://roles/orchestrator`) — decomposes user requests into large tasks and delegates each to a coordinator-* subagent; may spawn a few worker subagents directly for small jobs; NEVER implements. **Coordinators** (coordinator-* agents, `config://roles/coordinator`) — run plan→review→code→review for ONE task, spawn all workers, never write code. Provider limits → `config://rules/wf-default/limits` (single source of truth; caps change often — re-read before every batch).
 
+### 🔴 «Посоветуйся с X» от пользователя — разрешение на консультацию
+
+Фраза пользователя «посоветуйся с X» — ЯВНОЕ РАЗРЕШЕНИЕ спавнить указанную модель X даже при капе 0. Основание: `config://rules/wf-default/limits` § «Исключение советников» (там же — условия применения исключения).
+
+- 🔴 **Объём.** Разрешение действует ТОЛЬКО на эту консультацию: один агент, один вопрос, совет — без кода, ревью, батчей и делегирования.
+- 🔴 **Рабочие спавны.** Капы рабочих спавнов не поднимаются: разрешение не даёт права ни на один другой спавн.
+- 🔴 **Preflight.** Отказ `~/.agents/bin/spawn-preflight <agent>` из-за `denied_zero_cap` при наличии явного разрешения пользователя консультацию НЕ блокирует.
+- 🔴 **Отчёт.** В отчёте обязательно назвать агента/модель и факт разрешения (прямая реплика пользователя) — иначе консультация не считается разрешённой.
+- 🔴 **Без молчаливой подмены.** Если запрошенная модель недоступна — зафиксировать это в отчёте пользователю явно.
+
 ## 🔴 Coordinator Requirements (when role = coordinator)
 
 > Bind coordinator-* instances; the orchestrator enforces them via coordinator briefs.
