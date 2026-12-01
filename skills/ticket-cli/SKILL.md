@@ -1,7 +1,7 @@
 ---
 name: ticket-cli
-version: "1.29"
-verified_with_cli: "2.1.0-11-g91c73f0"
+version: "1.30"
+verified_with_cli: "2.1.0-17-g557a083"
 created: 2026-09-04
 modified: 2026-12-01
 type: guide
@@ -407,3 +407,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-11-30 | T-0249: the project registry, the built-in general store, the four-tier resolution and the new commands (`projects`, `stores`, `list --all-projects`/`--stores`, `show --project`) were undocumented; "Store scopes" still described the `~/.config/tickets` convention with the `-P general` workaround | Rewrote "Store scopes" for the built-in general store (`os.UserConfigDir()/ticket/tickets/`, automatic `general` attribution, no fallback/no auto-init) and the registry tier; documented `projects`/`stores`, the multi-store list mode (STORE column, no dedup, no multi `--json`) and `show --project` (split-only store selector vs the `-P` metadata flag); added the exit-code paragraph for the new commands; verified against the build `2.1.0-4-g16c1915` (`ticket help` body byte-identical to the repo `reference.md` fence, `diff` exit 0) | 1.28 |
 | 2026-11-30 | T-0249 final build re-verification | verified_with_cli → 2.1.0-5-gfa4a1be (help↔reference diff 0) | 1.28 |
 | 2026-12-01 | T-0255: the registry was documented as read-only (the CLI was described as not touching it), and `projects add\|edit\|remove` were undocumented | Rewrote the registry paragraph (the CLI writes it, absent file = empty registry, schema 1 accepted / 2 written) and added the `projects add/edit/remove` section: required `--reason` for `edit`/`remove`, per-subcommand flags, separated `--flag <value>` form, name/path validation, `0600`+lock+temp-rename write, v2 downgrade hazard, exit codes; `reference.md` fence re-synced to `usage.ru.txt` (help↔reference diff 0) | 1.29 |
+| 2026-12-01 | T-0256: the documented provenance build `2.1.0-11-g91c73f0` predates the `stores migrate` block recorded in `reference.md`, so the file claimed a verification it no longer had | `verified_with_cli` → `2.1.0-17-g557a083`: the fence in `reference.md` is byte-identical (version line excluded, `diff` exit 0) to `ticket help` of the binary built from the clean tree at `557a083`; `modified` refreshed | 1.30 |
