@@ -1,5 +1,5 @@
 // markdownlint-cli2 configuration for the ticket repository.
-// Run locally:  markdownlint-cli2 --no-globs $(git ls-files '*.md')
+// Run locally:  npx --yes markdownlint-cli2@0.23.3 --no-globs $(git ls-files '*.md')
 // CI pins the version — see .github/workflows/ci.yml, job "lint" (single source of truth).
 {
   "globs": ["**/*.md"],

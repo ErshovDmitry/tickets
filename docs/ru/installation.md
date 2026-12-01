@@ -75,7 +75,9 @@ ticket init
 Один бинарь в `PATH` обслуживает все проекты: соберите его один раз в `~/bin/ticket`, затем в каждом проекте выполните `ticket init` — он создаст структуру тикетов.
 
 ```bash
-VER=$(git describe --tags --always 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
+# гейт сборки: чистое дерево + VER от явного SHA (см. development.md, «Сборка из исходников»)
+SHA=$(git rev-parse HEAD)
+VER=$(git describe --tags --always "$SHA" 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
 CGO_ENABLED=0 go build -ldflags "-X ticket/internal/cli.version=$VER" -o ~/bin/ticket ./cmd/ticket
 cd <проект>
 ticket init
