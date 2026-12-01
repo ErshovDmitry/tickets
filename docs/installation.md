@@ -75,7 +75,9 @@ This creates `tickets/`, `tickets/archive/` and `tickets/deleted/`. The command 
 One binary on your `PATH` serves all projects: build it once into `~/bin/ticket`, then run `ticket init` in each project to create its tickets structure.
 
 ```bash
-VER=$(git describe --tags --always 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
+# Build gate: clean tree + VER from an explicit SHA (see development.md, "Build from source")
+SHA=$(git rev-parse HEAD)
+VER=$(git describe --tags --always "$SHA" 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
 CGO_ENABLED=0 go build -ldflags "-X ticket/internal/cli.version=$VER" -o ~/bin/ticket ./cmd/ticket
 cd <project>
 ticket init

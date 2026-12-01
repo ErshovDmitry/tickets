@@ -10,10 +10,11 @@ Building `ticket` from source, cross-compiling for all supported targets, and th
 
 ## Build from source
 
-The binary version comes from the git tag (fallback `dev`). Set the variable once before building:
+The binary version comes from the git tag (fallback `dev`). 🔴 Build gate: the tree MUST be clean (`git status --porcelain` empty) — do NOT build from a dirty tree. Compute `VER` from the EXPLICIT SHA of the commit being built, never from a guessed `HEAD`: `git describe` could name a foreign commit, and `ticket version` would stop identifying the built code. Set the variables once before building:
 
 ```bash
-VER=$(git describe --tags --always 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
+SHA=$(git rev-parse HEAD)
+VER=$(git describe --tags --always "$SHA" 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
 ```
 
 Current platform:
@@ -48,6 +49,8 @@ gofmt -l . && go vet ./...      # must be clean before commit
 go test ./...                   # must be green before marking done
 go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0   # install gosec (same version as CI)
 "$(go env GOPATH)/bin/gosec" -exclude-rules='internal/store/tmpfile\.go$:G304,G302;internal/store/store_lock\.go$:G304,G302;internal/store/safeopen_open_unix\.go$:G304;internal/store/probe\.go$:G304;internal/lock/lock\.go$:G304;internal/store/archive\.go$:G301;internal/cli/cmd_init\.go$:G301;internal/store/safeopen\.go$:G104;internal/cli/log\.go$:G304;internal/releasecheck/cache\.go$:G304' ./...   # must report Issues: 0; same exclusions as .github/workflows/ci.yml (job Lint)
+go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # install staticcheck (same version as CI)
+"$(go env GOPATH)/bin/staticcheck" ./...   # must be clean, no exclusions — same as CI job Lint; call it by absolute path for the same reason as gosec above
 ```
 
 ## Agent worktrees
@@ -73,17 +76,17 @@ Disabled rules, and why:
 - **MD013** (line length) — prose in `docs/` is written as long single lines (hundreds of characters); wrapping it would be a mass reflow of every document, outside the scope of this change.
 - **MD060** (table column style) — violations across several tables that mix compact and padded column styles; unifying table formatting is a separate task.
 
-Scope: `tickets/archive/**` is excluded by user decision (2026-10-26, item 2b); active `tickets/*.md` are linted. The `tickets/` directory is not tracked by git, so CI does not check those files. Also excluded: `docs_api/**`, `AGENTS.md`, `AGENTS_ARCHITECTURE.md`, `DEPLOY.md`, `node_modules/**`, `dist/**`, `internal/cli/testdata/golden-*.md` — the byte-exact golden fixtures of the generator are outside the lint scope; their format is checked by the golden test.
-
-Ticket formatting is set by the generator, and the fix will come in PR #1 (fix-md022-md032), so until that PR is merged a local run over the tickets may report findings.
+Scope: `tickets/**` is ignored entirely by the config — ticket files are local-only and untracked, so neither CI nor local runs lint them. Also excluded: `docs_api/**`, `AGENTS.md`, `AGENTS_ARCHITECTURE.md`, `DEPLOY.md`, `node_modules/**`, `dist/**`, `internal/cli/testdata/golden-*.md` — the byte-exact golden fixtures of the generator are outside the lint scope; their format is checked by the golden test.
 
 Local run — use the same markdownlint-cli2 version that CI pins in `.github/workflows/ci.yml`:
 
 ```bash
-markdownlint-cli2 --no-globs $(git ls-files '*.md')
+npx --yes markdownlint-cli2@0.23.3 --no-globs $(git ls-files '*.md')
 ```
 
-A plain `markdownlint-cli2` run (without `--no-globs`) additionally lints the active tickets `tickets/*.md` (the `tickets/archive/**` directory is excluded by the config), while the `--no-globs` command above checks only the tracked repository content.
+CI runs `npx --yes markdownlint-cli2@0.23.3 "**/*.md"`, but the CI checkout has no untracked `tickets/` directory, so in CI the glob resolves to exactly the tracked files — the `--no-globs` command above is therefore the CI-equivalent gate.
+
+A plain `markdownlint-cli2` run (without `--no-globs`) uses the config globs minus the same ignores — with `tickets/**` ignored it no longer lints ticket files.
 
 ## Windows smoke
 

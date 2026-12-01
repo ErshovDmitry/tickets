@@ -10,10 +10,11 @@
 
 ## Сборка из исходников
 
-Версия бинаря — из git-тега (фолбэк `dev`); задайте переменную один раз перед сборкой:
+Версия бинаря — из git-тега (фолбэк `dev`). 🔴 Гейт сборки: дерево ДОЛЖНО быть чистым (`git status --porcelain` пуст) — НЕ собирать из грязного дерева. VER считать от ЯВНОГО SHA собираемого коммита, не от угаданного HEAD: `git describe` может назвать чужой коммит, и `ticket version` перестанет идентифицировать собранный код. Задайте переменные один раз перед сборкой:
 
 ```bash
-VER=$(git describe --tags --always 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
+SHA=$(git rev-parse HEAD)
+VER=$(git describe --tags --always "$SHA" 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
 ```
 
 Текущая платформа:
@@ -48,6 +49,8 @@ gofmt -l . && go vet ./...      # обязательно чисто перед �
 go test ./...                   # обязательно зелёное перед отметкой done
 go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0   # установка gosec (версия как в CI)
 "$(go env GOPATH)/bin/gosec" -exclude-rules='internal/store/tmpfile\.go$:G304,G302;internal/store/store_lock\.go$:G304,G302;internal/store/safeopen_open_unix\.go$:G304;internal/store/probe\.go$:G304;internal/lock/lock\.go$:G304;internal/store/archive\.go$:G301;internal/cli/cmd_init\.go$:G301;internal/store/safeopen\.go$:G104;internal/cli/log\.go$:G304;internal/releasecheck/cache\.go$:G304' ./...   # обязательно: Issues: 0; исключения как в .github/workflows/ci.yml (job Lint)
+go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # установка staticcheck (версия как в CI)
+"$(go env GOPATH)/bin/staticcheck" ./...   # обязательно чисто, без исключений — как CI job Lint; вызов по абсолютному пути (причина та же, что у gosec)
 ```
 
 ## Worktree'ы агентов
@@ -73,17 +76,17 @@ git worktree add /nob/dmitry/.wt/<ticket> -b <branch> origin/main
 - **MD013** (длина строки) — проза в `docs/` пишется длинными строками (сотни символов); перенос означал бы массовый рефлоу всех документов и выходит за рамки этой задачи.
 - **MD060** (стиль колонок таблицы) — нарушения в нескольких таблицах, где смешаны компактный и выровненный стили колонок; приведение таблиц к единому виду — отдельная задача.
 
-Скоуп: `tickets/archive/**` исключён по решению пользователя (2026-10-26, пункт 2b); активные `tickets/*.md` линтуются. Каталог `tickets/` не отслеживается git, поэтому CI эти файлы не проверяет. Также исключены: `docs_api/**`, `AGENTS.md`, `AGENTS_ARCHITECTURE.md`, `DEPLOY.md`, `node_modules/**`, `dist/**`, `internal/cli/testdata/golden-*.md` — побайтовые golden-фикстуры генератора исключены из lint-скоупа, их формат проверяет golden-тест.
-
-Форматирование тикетов задаёт генератор, исправление придёт в PR #1 (fix-md022-md032), поэтому до его мержа локальный прогон по тикетам может давать замечания.
+Скоуп: `tickets/**` полностью исключён конфигом — файлы тикетов локальные и не трекаются, поэтому ни CI, ни локальные прогоны их не линтуют. Также исключены: `docs_api/**`, `AGENTS.md`, `AGENTS_ARCHITECTURE.md`, `DEPLOY.md`, `node_modules/**`, `dist/**`, `internal/cli/testdata/golden-*.md` — побайтовые golden-фикстуры генератора исключены из lint-скоупа, их формат проверяет golden-тест.
 
 Локальный запуск — используйте ту же версию markdownlint-cli2, что зафиксирована в `.github/workflows/ci.yml`:
 
 ```bash
-markdownlint-cli2 --no-globs $(git ls-files '*.md')
+npx --yes markdownlint-cli2@0.23.3 --no-globs $(git ls-files '*.md')
 ```
 
-Обычный запуск `markdownlint-cli2` (без `--no-globs`) дополнительно проверяет активные тикеты `tickets/*.md` (каталог `tickets/archive/**` исключён конфигом), а команда с `--no-globs` выше проверяет только трекаемое содержимое репозитория.
+CI запускает `npx --yes markdownlint-cli2@0.23.3 "**/*.md"`, но в CI-чекауте нет нетрекаемого каталога `tickets/`, поэтому glob сводится ровно к трекаемым файлам — команда с `--no-globs` выше и есть CI-эквивалентный гейт.
+
+Обычный запуск `markdownlint-cli2` (без `--no-globs`) использует globs конфига минус те же ignores — с исключённым `tickets/**` он больше не линтует файлы тикетов; команда с `--no-globs` выше проверяет только трекаемое содержимое репозитория.
 
 ## Windows smoke
 
