@@ -7,6 +7,14 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [2.2.0] - 2026-12-01
+
+### Added
+
 - Project registry: a per-user JSON file `ticket.json` at `os.UserConfigDir()/ticket/ticket.json` (Linux `~/.config/ticket/ticket.json`, macOS `~/Library/Application Support/ticket/ticket.json`, Windows `%APPDATA%\ticket\ticket.json`) maps project names to the absolute paths of their tickets directories. It is the fourth tickets-directory resolution tier after `-C`/`--tickets-dir`, `$TICKETS_DIR` and the upward scan, and it also provides project-name attribution for every tier. Loading is strict (required `version`/`projects`, unknown fields and trailing JSON rejected, TrimSpace-normalized case-sensitive names, absolute paths only, duplicate names and same-directory paths refused, `general` reserved); an absent file is an empty registry, and a broken registry degrades ordinary resolution to the previous not-found error with a stderr warning instead of replacing an already resolved store (T-0249).
 - The built-in general store at `os.UserConfigDir()/ticket/tickets/` under the reserved project name `general` for cross-project tickets. It is never selected implicitly (no fallback, no auto-init): access it explicitly via `-C`, `TICKETS_DIR`, `--project general` or `--stores general`; `ticket init` creates it only when pointed at it (T-0249).
 - `ticket projects`: the registry inventory table `PROJECT PATH EXISTS TICKETS STALE DESCRIPTION` — the built-in general store first, then the registry in JSON order; missing or moved projects are diagnostics (`exists=no`, `stale=yes` with a moved/deleted warning for registry entries only), never hidden and never an error (exit 0); a broken registry or an undeterminable user config directory is a localized exit 1 (T-0249).
