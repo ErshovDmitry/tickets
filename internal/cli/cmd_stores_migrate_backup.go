@@ -17,9 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
-	"syscall"
 	"time"
 
 	"ticket/internal/paths"
@@ -27,7 +25,9 @@ import (
 
 // moveLegacyStore commits the migration: the legacy directory becomes the
 // backup directory. A cross-device failure falls back to the copy path; every
-// other failure leaves the legacy store where it is. renamed reports whether the
+// failure before the rename leaves the legacy store where it is, and a failure
+// AFTER it is a postCommitMigrateError, because the migration is then applied.
+// renamed reports whether the
 // store left its old path in one rename, i.e. whether anything is still to be
 // cleaned up there (the copy path leaves its lock file behind, and the caller
 // drops it once the lock is released). relock takes the legacy lock again before
@@ -38,13 +38,36 @@ func moveLegacyStore(root *os.Root, legRel, bakDirRel string, want []migrateFile
 	if err := migrateRenameFn(root, legRel, bakRel); err == nil {
 		// The rename carried the legacy mode over; the backup holds ticket
 		// bodies, so it is narrowed to the private config mode (LOCK L9).
-		return bak, true, errors.Join(verifyMigrateInventory(bak, want), tightenMigrateDir(bak))
+		if err := errors.Join(verifyMigrateInventory(bak, want), tightenMigrateDir(bak)); err != nil {
+			return bak, true, &postCommitMigrateError{bak: bak, err: err}
+		}
+		return bak, true, nil
 	} else if !isCrossDeviceErr(err) {
 		return "", false, err
 	}
 	bak, err = moveLegacyCrossDevice(filepath.Join(root.Name(), legRel), bak, want, relock)
 	return bak, false, err
 }
+
+// postCommitMigrateError reports a failure that happened AFTER the commit
+// rename: the migration is applied and the legacy content sits in the backup,
+// so only the post-commit verification or the permissions of that backup are
+// wrong. A rerun cannot complete it — it finds nothing to migrate — so the
+// failure is reported under its own stage with the backup path and the fix.
+type postCommitMigrateError struct {
+	bak string
+	err error
+}
+
+func (e *postCommitMigrateError) Error() string {
+	return fmt.Sprintf("migration applied and the ticket files are at %s; "+
+		"the post-commit check or the permission narrowing of that directory "+
+		"failed: %v; the legacy store is gone, so a rerun reports nothing to "+
+		"migrate — check the backup directory (contents, owner, mode 0700) and "+
+		"fix it by hand", e.bak, e.err)
+}
+
+func (e *postCommitMigrateError) Unwrap() error { return e.err }
 
 // moveLegacyCrossDevice copies the legacy store to its backup when the rename
 // reported a cross-device move: copy, sync, verify the CONTENT of both trees,
@@ -237,54 +260,4 @@ func uniqueMigratePath(root *os.Root, rel string) string {
 		}
 		candidate = rel + "-" + strconv.Itoa(i)
 	}
-}
-
-// migrateRename moves the legacy directory to its backup, retrying only the
-// transient Windows sharing errors an AV scanner or indexer provokes (the store
-// rename_windows.go precedent). A cross-device error and a lost race for the
-// backup name are returned unchanged: the caller classifies them.
-func migrateRename(root *os.Root, oldname, newname string) error {
-	err := root.Rename(oldname, newname)
-	delay := migrateRenameBaseDelay
-	for attempt := 1; attempt < migrateRenameAttempts && isTransientMigrateErr(err); attempt++ {
-		if _, statErr := root.Lstat(newname); statErr == nil {
-			// The name was taken while we retried: a lost race for the backup
-			// name is never retried, the run stops with the store untouched
-			// (LOCK L26).
-			return err
-		}
-		time.Sleep(delay)
-		if delay < migrateRenameMaxDelay {
-			delay *= 2
-		}
-		err = root.Rename(oldname, newname)
-	}
-	return err
-}
-
-// isTransientMigrateErr reports whether err is a Windows errno that the OS may
-// clear by itself. The unix numbers mean something else entirely, so the
-// classification is guarded by GOOS.
-func isTransientMigrateErr(err error) bool {
-	var errno syscall.Errno
-	if runtime.GOOS != "windows" || !errors.As(err, &errno) {
-		return false
-	}
-	return errors.Is(errno, syscall.Errno(errnoAccessDenied)) ||
-		errors.Is(errno, syscall.Errno(errnoSharingViolation))
-}
-
-// isCrossDeviceErr reports whether err says the two paths live on different
-// volumes. EXDEV is the unix spelling and ERROR_NOT_SAME_DEVICE the Windows one,
-// so the comparison is per-OS; nothing else is ever treated as a cross-device
-// move.
-func isCrossDeviceErr(err error) bool {
-	var errno syscall.Errno
-	if !errors.As(err, &errno) {
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		return errors.Is(errno, syscall.Errno(errnoNotSameDevice))
-	}
-	return errors.Is(errno, syscall.EXDEV)
 }

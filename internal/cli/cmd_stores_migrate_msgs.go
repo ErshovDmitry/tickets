@@ -25,6 +25,10 @@ const (
 	stagePublish = "publish"
 	stageVerify  = "verify"
 	stageBackup  = "backup"
+	// stagePostCommit is the failure of a run whose commit rename already
+	// happened: the migration is applied, so it must not read as "nothing
+	// changed" (the detail names the backup and the fix).
+	stagePostCommit = "post-commit"
 )
 
 // Action tokens of a dry-run plan row (the second %s of

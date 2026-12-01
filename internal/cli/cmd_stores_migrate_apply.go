@@ -84,7 +84,7 @@ func applyMigrate(lang domain.Lang, leg, gen string, plan migratePlan, stdout, s
 	bak, renamed, err := moveLegacyStore(cfgRoot, filepath.Base(leg), filepath.Join(filepath.Base(cfgDir), "backups"), want, relockLegacy)
 	cleaned = renamed
 	if err != nil {
-		return migrateFail(lang, stderr, stageBackup, err.Error())
+		return failMigrateBackup(lang, err, stderr)
 	}
 	fmt.Fprintln(stdout, domain.StoresMigrateApplied(lang, strconv.Itoa(published), bak))
 	return exitOK
@@ -103,6 +103,18 @@ func failMigratePublish(lang domain.Lang, plan migratePlan, published int, err e
 	}
 	detail := fmt.Sprintf("published %d, remaining %d: %s", published, len(plan.publish)-published, err)
 	return migrateFail(lang, stderr, stagePublish, detail)
+}
+
+// failMigrateBackup reports a failed changeover. A post-commit failure is not
+// the same story as a refused rename: the migration is applied and the backup
+// exists, so the stage says the run stopped after the commit and the detail
+// names the backup and what is left to fix.
+func failMigrateBackup(lang domain.Lang, err error, stderr io.Writer) int {
+	var post *postCommitMigrateError
+	if errors.As(err, &post) {
+		return migrateFail(lang, stderr, stagePostCommit, post.Error())
+	}
+	return migrateFail(lang, stderr, stageBackup, err.Error())
 }
 
 // ensureMigrateDirs creates the config directory, the target store and the
