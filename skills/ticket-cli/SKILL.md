@@ -1,7 +1,7 @@
 ---
 name: ticket-cli
-version: "1.30"
-verified_with_cli: "2.1.0-17-g557a083"
+version: "1.31"
+verified_with_cli: "2.1.0-20-g6849af2"
 created: 2026-09-04
 modified: 2026-12-01
 type: guide
@@ -408,3 +408,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-11-30 | T-0249 final build re-verification | verified_with_cli → 2.1.0-5-gfa4a1be (help↔reference diff 0) | 1.28 |
 | 2026-12-01 | T-0255: the registry was documented as read-only (the CLI was described as not touching it), and `projects add\|edit\|remove` were undocumented | Rewrote the registry paragraph (the CLI writes it, absent file = empty registry, schema 1 accepted / 2 written) and added the `projects add/edit/remove` section: required `--reason` for `edit`/`remove`, per-subcommand flags, separated `--flag <value>` form, name/path validation, `0600`+lock+temp-rename write, v2 downgrade hazard, exit codes; `reference.md` fence re-synced to `usage.ru.txt` (help↔reference diff 0) | 1.29 |
 | 2026-12-01 | T-0256: the documented provenance build `2.1.0-11-g91c73f0` predates the `stores migrate` block recorded in `reference.md`, so the file claimed a verification it no longer had | `verified_with_cli` → `2.1.0-17-g557a083`: the fence in `reference.md` is byte-identical (version line excluded, `diff` exit 0) to `ticket help` of the binary built from the clean tree at `557a083`; `modified` refreshed | 1.30 |
+| 2026-12-01 | T-0256 post-merge publication: the installed `~/bin/ticket` was the stale `2.1.0-11-g91c73f0` build, so the `stores migrate` block and the legacy-store hint were not live on the host | Rebuilt from the clean tree at `main` = `6849af2` (`ticket version 2.1.0-20-g6849af2`), installed atomically to `~/bin/ticket` (temp file + `mv`); `ticket help` of that binary is byte-identical to the `reference.md` fence (version line replaced by the `ticket version <ver>` placeholder, `diff` exit 0) and contains the `ticket stores migrate [--yes]` block; the installed copy `~/.agents/skills/ticket-cli/` is byte-identical to the repo copy (`cmp` 0 for both `SKILL.md` and `reference.md`); `verified_with_cli` → `2.1.0-20-g6849af2` | 1.31 |
