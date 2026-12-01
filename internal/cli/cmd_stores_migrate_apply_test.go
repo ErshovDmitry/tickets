@@ -74,6 +74,18 @@ func migList(t *testing.T, dir string) []string {
 	return names
 }
 
+// migAssertNoTmp fails when a publication temp file survived in dir: the
+// filter is by the migration prefix, not by suffix, because a temp name never
+// starts with "T-" and would otherwise be invisible.
+func migAssertNoTmp(t *testing.T, dir string) {
+	t.Helper()
+	for _, name := range migList(t, dir) {
+		if strings.HasPrefix(name, migrateTmpPrefix) {
+			t.Errorf("temp file survived: %s", name)
+		}
+	}
+}
+
 // migTickets filters a listing down to the ticket files: the store's own .lock
 // (created by the migration run, as by every store command) is not a ticket.
 func migTickets(names []string) []string {
@@ -138,11 +150,7 @@ func TestMigratePartialPublicationIsRetryable(t *testing.T) {
 	if got := migTickets(migList(t, gen)); len(got) != 1 {
 		t.Errorf("target store = %v, want the single published ticket", got)
 	}
-	for _, name := range migList(t, gen) {
-		if strings.HasSuffix(name, ".tmp") {
-			t.Errorf("temp file survived the failure: %s", name)
-		}
-	}
+	migAssertNoTmp(t, gen)
 	if _, err := os.Stat(filepath.Join(leg, migrateLockName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the failed run left its legacy lock behind: %v", err)
 	}
@@ -161,6 +169,7 @@ func TestMigratePartialPublicationIsRetryable(t *testing.T) {
 	if got := migTickets(migList(t, gen)); len(got) != 3 {
 		t.Errorf("target store = %v, want all three tickets", got)
 	}
+	migAssertNoTmp(t, gen)
 }
 
 // TestMigrateCrossDeviceFallback covers И-8: only a classified cross-device error
@@ -202,6 +211,18 @@ func TestMigrateCrossDeviceFallback(t *testing.T) {
 		if len(backups) != 1 || !strings.HasPrefix(backups[0], migrateBackupPrefix) {
 			t.Errorf("backups = %v, want one legacy-tickets-* directory", backups)
 		}
+		// The copy path verifies CONTENT, not sizes (LOCK L6/И-8): the backup
+		// must hold the legacy bytes.
+		bak := filepath.Join(filepath.Dir(gen), "backups", backups[0])
+		for _, name := range []string{"T-0001-open.md", "T-0002-open.md"} {
+			got, err := os.ReadFile(filepath.Join(bak, name))
+			if err != nil {
+				t.Fatalf("read backup %s: %v", name, err)
+			}
+			if string(got) != "body of "+name+"\n" {
+				t.Errorf("backup %s = %q, want the legacy bytes", name, got)
+			}
+		}
 	})
 
 	t.Run("other errors keep the legacy store", func(t *testing.T) {
@@ -230,7 +251,7 @@ func TestMoveLegacyCrossDeviceRefusesMismatch(t *testing.T) {
 	bak := filepath.Join(t.TempDir(), "legacy-tickets-test")
 
 	want := []migrateFile{{rel: "T-0001-open.md"}} // zero digest: never matches
-	if _, err := moveLegacyCrossDevice(leg, bak, want); err == nil {
+	if _, err := moveLegacyCrossDevice(leg, bak, want, nil); err == nil {
 		t.Fatal("a mismatching copy must not be accepted as a backup")
 	}
 	if _, err := os.Stat(bak); !errors.Is(err, os.ErrNotExist) {

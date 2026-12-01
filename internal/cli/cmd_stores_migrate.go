@@ -83,11 +83,14 @@ const (
 )
 
 // Package-level seams (LOCK L30): tests replace them to force a partial
-// failure and restore the originals with t.Cleanup.
+// failure and restore the originals with t.Cleanup. migrateCopyFn is the fourth
+// one, so a test can change the legacy store after the copy has read it — the
+// window LOCK L25 exists for.
 var (
 	migrateLinkFn      = os.Link
 	migrateRenameFn    = migrateRename
 	migrateRemoveTmpFn = os.Remove
+	migrateCopyFn      = copyMigrateTree
 )
 
 // migrateFile is one transferable ticket: its path relative to the store root
@@ -187,70 +190,6 @@ func migrateSource(lang domain.Lang, stdout, stderr io.Writer) (string, int) {
 		return "", exitOK
 	}
 	return leg, exitOK
-}
-
-// scanLegacyStore inventories the transferable tickets of a store: the store
-// root, archive/ and deleted/. Only canonical T-NNNN-<status>.md regular files
-// are transferable; a subdirectory, a symlink, a temp file or the lock file
-// stays where it is and travels to the backup with the tree.
-func scanLegacyStore(dir string) ([]migrateFile, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	files := make([]migrateFile, 0, 8)
-	for _, sub := range []string{"", legacyArchiveDir, legacyDeletedDir} {
-		got, err := readLegacyDir(root, sub)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, got...)
-	}
-	return files, nil
-}
-
-// readLegacyDir lists one directory of a store root. An absent archive/ or
-// deleted/ is not an error; a non-directory in that slot is, so a symlinked
-// archive can never be migrated through (T-0082).
-func readLegacyDir(root *os.Root, sub string) ([]migrateFile, error) {
-	name := sub
-	if name == "" {
-		name = "."
-	}
-	info, err := root.Lstat(name)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) && sub != "" {
-			return nil, nil
-		}
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s: %w", name, paths.ErrNotRealDir)
-	}
-	entries, err := fs.ReadDir(root.FS(), name)
-	if err != nil {
-		return nil, err
-	}
-	files := make([]migrateFile, 0, len(entries))
-	for _, e := range entries {
-		if !e.Type().IsRegular() {
-			continue
-		}
-		if _, _, perr := domain.ParseFilename(e.Name()); perr != nil {
-			continue
-		}
-		rel := e.Name()
-		if sub != "" {
-			rel = sub + "/" + rel
-		}
-		data, err := root.ReadFile(rel)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, migrateFile{rel: rel, hash: sha256.Sum256(data)})
-	}
-	return files, nil
 }
 
 // buildMigratePlan classifies every inventory entry against the target store:

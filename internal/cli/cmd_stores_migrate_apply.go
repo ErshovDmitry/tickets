@@ -1,11 +1,13 @@
 package cli
 
-// T-0256: the write half of `ticket stores migrate` — directories, locks,
-// publication and the per-file durability rules. Nothing here decides WHAT to
-// migrate (that is the plan in cmd_stores_migrate.go) and nothing here swaps
-// the trees (cmd_stores_migrate_backup.go): this file only publishes the
-// planned files, one at a time, so a crash or a failure leaves the legacy store
-// untouched and the next run continues from the identical-byte check.
+// T-0256: the write half of `ticket stores migrate` — directories, locks and
+// the orchestration of the second pass. Nothing here decides WHAT to migrate
+// (that is the plan in cmd_stores_migrate.go), nothing here publishes a byte
+// (cmd_stores_migrate_publish.go) and nothing here swaps the trees
+// (cmd_stores_migrate_backup.go): this file takes the locks, publishes the
+// planned files in order, re-verifies the legacy inventory and commits the
+// backup, so a crash or a failure leaves the legacy store untouched and the
+// next run continues from the identical-byte check.
 
 import (
 	"errors"
@@ -18,7 +20,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"time"
 
 	"ticket/internal/domain"
 	"ticket/internal/lock"
@@ -58,20 +59,29 @@ func applyMigrate(lang domain.Lang, leg, gen string, plan migratePlan, stdout, s
 	}()
 	published, err := publishMigratePlan(leg, gen, plan.publish)
 	if err != nil {
-		return migrateFail(lang, stderr, stagePublish, strconv.Itoa(published)+": "+err.Error())
+		return failMigratePublish(lang, plan, published, err, stderr)
 	}
 	want := append(append([]migrateFile{}, plan.publish...), plan.present...)
 	if err := verifyMigrateInventory(leg, want); err != nil {
 		return migrateFail(lang, stderr, stageVerify, err.Error())
 	}
+	var relockLegacy func() (func(), error)
 	if runtime.GOOS == "windows" {
 		// Windows refuses to rename a directory that still has an open handle
 		// inside it, and the legacy lock file is one (LOCK L24 puts it inside
 		// the store). The window this opens is closed by the inventory check
-		// just above and by the run lock, which stays held.
+		// just above and by the run lock, which stays held; the copy fallback
+		// takes the legacy lock again before it deletes anything (LOCK L25).
 		releaseLegacy()
+		relockLegacy = func() (func(), error) {
+			release, err := lock.TryAcquire(filepath.Join(leg, migrateLockName))
+			if err != nil {
+				return nil, err
+			}
+			return func() { _ = release() }, nil
+		}
 	}
-	bak, renamed, err := moveLegacyStore(cfgRoot, filepath.Base(leg), filepath.Join(filepath.Base(cfgDir), "backups"), want)
+	bak, renamed, err := moveLegacyStore(cfgRoot, filepath.Base(leg), filepath.Join(filepath.Base(cfgDir), "backups"), want, relockLegacy)
 	cleaned = renamed
 	if err != nil {
 		return migrateFail(lang, stderr, stageBackup, err.Error())
@@ -80,128 +90,19 @@ func applyMigrate(lang domain.Lang, leg, gen string, plan migratePlan, stdout, s
 	return exitOK
 }
 
-// publishMigratePlan writes every planned file and reports how many were
-// published before a failure. Both roots are closed by the caller's deferred
-// return, i.e. before the tree swap: Windows refuses to rename a directory
-// that still has an open handle inside it.
-func publishMigratePlan(leg, gen string, files []migrateFile) (int, error) {
-	legRoot, err := os.OpenRoot(leg)
-	if err != nil {
-		return 0, err
+// failMigratePublish reports a failed publication. A name that appeared in the
+// target store after the byte comparison is a conflict, not an internal failure
+// (LOCK L4), so it is reported the same way the first pass reports one; every
+// other failure names how much was published and how much is left, so a retry
+// knows what it is completing.
+func failMigratePublish(lang domain.Lang, plan migratePlan, published int, err error, stderr io.Writer) int {
+	var conflict *migrateConflictError
+	if errors.As(err, &conflict) {
+		printMigrateConflicts(lang, []string{conflict.rel}, stderr)
+		return exitError
 	}
-	defer func() { _ = legRoot.Close() }()
-	genRoot, err := os.OpenRoot(gen)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = genRoot.Close() }()
-	for i, f := range files {
-		if err := publishMigrateFile(genRoot, legRoot, gen, f); err != nil {
-			return i, err
-		}
-	}
-	return len(files), nil
-}
-
-// publishMigrateFile writes one ticket into the target store. The sequence is
-// fixed (LOCK L19): a uniquely named temp file in the target directory, Sync
-// before Close, a no-replace Link onto the final name, then the temp name is
-// dropped — target and temp share one inode, so a link that kept the temp name
-// would leave two files behind. A failed link never touches an existing target;
-// a failed temp removal rolls the link back.
-func publishMigrateFile(genRoot, legRoot *os.Root, gen string, f migrateFile) error {
-	data, err := legRoot.ReadFile(f.rel)
-	if err != nil {
-		return err
-	}
-	dirRel := filepath.Dir(f.rel)
-	if dirRel != "." {
-		if err := genRoot.MkdirAll(dirRel, migrateTreeDirMode); err != nil {
-			return err
-		}
-	}
-	tmpRel, err := writeMigrateTmp(genRoot, dirRel, filepath.Base(f.rel), data)
-	if err != nil {
-		return err
-	}
-	tmpPath := filepath.Join(gen, tmpRel)
-	if err := migrateLinkFn(tmpPath, filepath.Join(gen, f.rel)); err != nil {
-		return errors.Join(err, migrateRemoveTmpFn(tmpPath))
-	}
-	if err := migrateRemoveTmpFn(tmpPath); err != nil {
-		rbErr := genRoot.Remove(f.rel)
-		return errors.Join(fmt.Errorf("remove tmp %s: %w", tmpPath, err), rbErr)
-	}
-	return syncMigrateDir(genRoot, dirRel)
-}
-
-// writeMigrateTmp creates the temp file next to its target and returns its
-// store-relative name. The name carries the pid and the nanosecond clock, and an
-// EEXIST left by a concurrent run is retried with a fresh name (the store
-// tmpfile.go precedent). A write, sync or close failure removes the temp file.
-func writeMigrateTmp(root *os.Root, dirRel, base string, data []byte) (string, error) {
-	var f *os.File
-	rel := ""
-	for range migrateTmpAttempts {
-		rel = filepath.Join(dirRel, migrateTmpName(base))
-		var err error
-		if f, err = root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, migrateFileMode); err == nil {
-			break
-		} else if !errors.Is(err, fs.ErrExist) {
-			return "", err
-		}
-	}
-	if f == nil {
-		return "", fmt.Errorf("%s: %w", rel, fs.ErrExist)
-	}
-	if _, err := f.Write(data); err != nil {
-		return "", scrubMigrateTmp(err, f, rel, root)
-	}
-	if err := f.Sync(); err != nil {
-		return "", scrubMigrateTmp(err, f, rel, root)
-	}
-	if err := f.Close(); err != nil {
-		return "", scrubMigrateTmp(err, nil, rel, root)
-	}
-	return rel, nil
-}
-
-// scrubMigrateTmp best-effort closes f (nil-safe) and removes the temp name,
-// joining the cause with the cleanup errors (the registry scrubTmp precedent).
-func scrubMigrateTmp(cause error, f *os.File, rel string, root *os.Root) error {
-	errs := []error{cause}
-	if f != nil {
-		if cerr := f.Close(); cerr != nil {
-			errs = append(errs, fmt.Errorf("close %s: %w", rel, cerr))
-		}
-	}
-	if rerr := root.Remove(rel); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
-		errs = append(errs, fmt.Errorf("remove %s: %w", rel, rerr))
-	}
-	return errors.Join(errs...)
-}
-
-// migrateTmpName renders a temp name that cannot collide with another process
-// (pid) or with the previous file of the same run (nanoseconds).
-func migrateTmpName(base string) string {
-	return migrateTmpPrefix + base + "." + strconv.Itoa(os.Getpid()) + "-" +
-		strconv.FormatInt(time.Now().UnixNano(), 10) + ".tmp"
-}
-
-// syncMigrateDir flushes one directory of the target store so a published name
-// survives a crash; "." is the store root itself. Windows refuses to flush a
-// directory handle (ERROR_ACCESS_DENIED), so the call is a no-op there and the
-// per-file syncs stay the durability barrier.
-func syncMigrateDir(root *os.Root, dirRel string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	f, err := root.Open(dirRel)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	return f.Sync()
+	detail := fmt.Sprintf("published %d, remaining %d: %s", published, len(plan.publish)-published, err)
+	return migrateFail(lang, stderr, stagePublish, detail)
 }
 
 // ensureMigrateDirs creates the config directory, the target store and the

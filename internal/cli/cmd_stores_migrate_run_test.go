@@ -25,7 +25,9 @@ func migFindBackup(t *testing.T, root string) string {
 	}
 	var names []string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "legacy-tickets-") {
+		// A parked .partial copy is not a backup (LOCK L6): it is the name a
+		// failed cross-device copy is left under.
+		if strings.HasPrefix(e.Name(), "legacy-tickets-") && !strings.HasSuffix(e.Name(), ".partial") {
 			names = append(names, e.Name())
 		}
 	}
@@ -118,6 +120,11 @@ func TestMigrateAppliesArchiveAndBackup(t *testing.T) {
 		}
 		if got := migMode(t, filepath.Dir(bak), 0o077); got != 0 {
 			t.Errorf("backup parent mode %#o: group/other bits must be clear", got)
+		}
+		// The rename carries the legacy mode over; the backup holds ticket
+		// bodies, so it is narrowed like the config tree (LOCK L9).
+		if got := migMode(t, bak, 0o077); got != 0 {
+			t.Errorf("backup mode %#o: group/other bits must be clear", got)
 		}
 		if got := migMode(t, filepath.Join(gen, "archive"), 0o022); got != 0 {
 			t.Errorf("archive mode %#o: must not be group/other writable", got)

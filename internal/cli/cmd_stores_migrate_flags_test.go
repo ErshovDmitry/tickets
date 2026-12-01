@@ -50,6 +50,19 @@ func TestMigrateFlagSurface(t *testing.T) {
 	}
 }
 
+// TestMigrateBareStores covers the last shape of К-1: `stores` without a
+// subcommand still runs the inventory and succeeds.
+func TestMigrateBareStores(t *testing.T) {
+	regSandbox(t)
+	code, stdout, stderr := runRegCLI(t, []string{"stores"}, map[string]string{"TICKET_LANG": "en"})
+	if code != 0 {
+		t.Fatalf("stores = %d, want 0; stderr: %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "general") || !strings.Contains(stdout, "PROJECT") {
+		t.Errorf("stdout = %q, want the stores inventory", stdout)
+	}
+}
+
 // TestMigrateIgnoresExplicitStore covers К-4: a -C value and $TICKETS_DIR point
 // at an unrelated store, which stays empty while the global locations are the
 // ones that move.

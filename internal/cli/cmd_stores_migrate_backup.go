@@ -30,16 +30,19 @@ import (
 // other failure leaves the legacy store where it is. renamed reports whether the
 // store left its old path in one rename, i.e. whether anything is still to be
 // cleaned up there (the copy path leaves its lock file behind, and the caller
-// drops it once the lock is released).
-func moveLegacyStore(root *os.Root, legRel, bakDirRel string, want []migrateFile) (bak string, renamed bool, err error) {
+// drops it once the lock is released). relock takes the legacy lock again before
+// the copy path deletes anything; it is nil while the caller still holds it.
+func moveLegacyStore(root *os.Root, legRel, bakDirRel string, want []migrateFile, relock func() (func(), error)) (bak string, renamed bool, err error) {
 	bakRel := uniqueMigratePath(root, filepath.Join(bakDirRel, migrateBackupPrefix+time.Now().UTC().Format(migrateBackupStamp)))
 	bak = filepath.Join(root.Name(), bakRel)
 	if err := migrateRenameFn(root, legRel, bakRel); err == nil {
-		return bak, true, verifyMigrateInventory(bak, want)
+		// The rename carried the legacy mode over; the backup holds ticket
+		// bodies, so it is narrowed to the private config mode (LOCK L9).
+		return bak, true, errors.Join(verifyMigrateInventory(bak, want), tightenMigrateDir(bak))
 	} else if !isCrossDeviceErr(err) {
 		return "", false, err
 	}
-	bak, err = moveLegacyCrossDevice(filepath.Join(root.Name(), legRel), bak, want)
+	bak, err = moveLegacyCrossDevice(filepath.Join(root.Name(), legRel), bak, want, relock)
 	return bak, false, err
 }
 
@@ -48,27 +51,58 @@ func moveLegacyStore(root *os.Root, legRel, bakDirRel string, want []migrateFile
 // then delete the source. Any failure before the deletion leaves the legacy
 // store untouched, and an incomplete copy is parked under a visible .partial
 // name so no later run mistakes it for a complete backup.
-func moveLegacyCrossDevice(leg, bak string, want []migrateFile) (string, error) {
+func moveLegacyCrossDevice(leg, bak string, want []migrateFile, relock func() (func(), error)) (string, error) {
 	if err := os.MkdirAll(bak, migrateDirMode); err != nil {
 		return "", err
 	}
-	if err := copyMigrateTree(leg, bak); err != nil {
-		_ = os.Rename(bak, bak+migratePartialSuffix)
-		return "", err
+	if err := migrateCopyFn(leg, bak); err != nil {
+		return "", parkIncompleteBackup(bak, err)
 	}
 	if err := verifyMigrateInventory(bak, want); err != nil {
-		_ = os.Rename(bak, bak+migratePartialSuffix)
-		return "", err
+		return "", parkIncompleteBackup(bak, err)
 	}
 	// The source may have changed while the copy ran; deleting it then would
-	// destroy a ticket the backup does not hold.
+	// destroy a ticket the backup does not hold. The legacy lock is taken again
+	// first: the copy itself cannot run under it, but the deletion must
+	// (LOCK L25).
+	release, err := lockLegacy(leg, relock)
+	if err != nil {
+		return "", parkIncompleteBackup(bak, err)
+	}
+	defer release()
 	if err := verifyMigrateInventory(leg, want); err != nil {
-		return "", err
+		return "", parkIncompleteBackup(bak, err)
 	}
 	if err := removeMigrateTree(leg); err != nil {
 		return "", err
 	}
 	return bak, nil
+}
+
+// lockLegacy re-takes the legacy lock when the caller had to release it before
+// the commit rename; with relock nil the lock is still held and the returned
+// release does nothing.
+func lockLegacy(leg string, relock func() (func(), error)) (func(), error) {
+	if relock == nil {
+		return func() {}, nil
+	}
+	release, err := relock()
+	if err != nil {
+		return nil, fmt.Errorf("relock %s: %w", filepath.Join(leg, migrateLockName), err)
+	}
+	return release, nil
+}
+
+// parkIncompleteBackup marks a partial copy so no later run mistakes it for a
+// complete backup (LOCK L6). The parking failure is never dropped: it is joined
+// with the cause and the leftover name is reported; a copy that cannot even be
+// renamed away is removed, so the plain backup name never holds a partial tree.
+func parkIncompleteBackup(bak string, cause error) error {
+	parked := bak + migratePartialSuffix
+	if err := os.Rename(bak, parked); err != nil {
+		return errors.Join(cause, fmt.Errorf("park incomplete backup %s: %w", bak, err), os.RemoveAll(bak))
+	}
+	return errors.Join(cause, fmt.Errorf("incomplete backup left at %s", parked))
 }
 
 // copyMigrateTree duplicates a store tree: directories with their own modes,
@@ -213,6 +247,12 @@ func migrateRename(root *os.Root, oldname, newname string) error {
 	err := root.Rename(oldname, newname)
 	delay := migrateRenameBaseDelay
 	for attempt := 1; attempt < migrateRenameAttempts && isTransientMigrateErr(err); attempt++ {
+		if _, statErr := root.Lstat(newname); statErr == nil {
+			// The name was taken while we retried: a lost race for the backup
+			// name is never retried, the run stops with the store untouched
+			// (LOCK L26).
+			return err
+		}
 		time.Sleep(delay)
 		if delay < migrateRenameMaxDelay {
 			delay *= 2

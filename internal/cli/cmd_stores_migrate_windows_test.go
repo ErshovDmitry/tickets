@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -93,5 +94,89 @@ func TestMigrateWindowsCommitAfterHandlesClosed(t *testing.T) {
 	}
 	if _, err := os.Stat(leg); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the legacy store survived the commit: %v", err)
+	}
+}
+
+// TestMigrateWindowsReservedNames covers the second half of И-10: Windows
+// resolves NUL, COM1 and the rest to devices whatever the directory is, so such
+// a name is never transferable and the legacy store keeps it. The names cannot
+// be created through the Windows API, so the filter is asserted on the
+// classifier the inventory uses; the exclusion itself is what the dry-run test
+// pins for the names a sandbox can hold.
+func TestMigrateWindowsReservedNames(t *testing.T) {
+	for _, name := range []string{"NUL", "nul", "Nul.txt", "COM1", "com9.log", "LPT1", "CON.md", "PRN ", "AUX"} {
+		if !isReservedMigrateName(name) {
+			t.Errorf("%q: not classified as a device name", name)
+		}
+	}
+	for _, name := range []string{"T-0001-open.md", "notes.txt", "COM0", "COM10", "CONSOLE.md"} {
+		if isReservedMigrateName(name) {
+			t.Errorf("%q: wrongly classified as a device name", name)
+		}
+	}
+}
+
+// TestMigrateWindowsBackupRaceNotRetried covers LOCK L26: a lost race for the
+// backup name stops the run at once — no transient backoff — and the legacy
+// store stays where it is.
+func TestMigrateWindowsBackupRaceNotRetried(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	leg := filepath.Join(dir, "legacy")
+	if err := os.MkdirAll(filepath.Join(leg, "archive"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A non-empty target directory makes the rename fail non-transiently.
+	taken := filepath.Join(dir, "taken")
+	if err := os.MkdirAll(taken, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taken, "occupied"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	if err := migrateRename(root, "legacy", "taken"); err == nil {
+		t.Fatal("renaming onto an existing directory must fail")
+	}
+	// The full transient backoff takes about 1.5 s; anything under half a
+	// second means the race was not retried.
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Errorf("the lost race was retried for %v", elapsed)
+	}
+	if _, err := os.Stat(leg); err != nil {
+		t.Errorf("the legacy store is gone after the refused rename: %v", err)
+	}
+}
+
+// TestMigrateWindowsCrossDeviceRelocks covers LOCK L25 on Windows: the commit
+// rename has to release the legacy lock (the directory cannot be renamed with an
+// open handle inside it), so the copy path takes the lock again before it
+// deletes anything and the run still ends with the legacy store gone.
+func TestMigrateWindowsCrossDeviceRelocks(t *testing.T) {
+	_, leg, gen := migUnitSandbox(t)
+	migUnitWrite(t, leg, "T-0001-open.md", "body of the ticket\n")
+	prev := migrateRenameFn
+	t.Cleanup(func() { migrateRenameFn = prev })
+	migrateRenameFn = func(_ *os.Root, oldname, newname string) error {
+		return &os.LinkError{Op: "rename", Old: oldname, New: newname, Err: windows.ERROR_NOT_SAME_DEVICE}
+	}
+
+	code, _, stderr := migRun(t, "stores", "migrate", "--yes")
+	if code != 0 {
+		t.Fatalf("cross-device migration = %d, want 0; stderr: %q", code, stderr)
+	}
+	if _, err := os.Stat(leg); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("legacy store still exists after the copy path: %v", err)
+	}
+	if got := migTickets(migList(t, gen)); len(got) != 1 {
+		t.Errorf("target store = %v, want the migrated ticket", got)
+	}
+	if got := migTickets(migList(t, filepath.Join(filepath.Dir(gen), "backups"))); len(got) != 0 {
+		t.Errorf("backups gained a ticket at its root: %v", got)
 	}
 }

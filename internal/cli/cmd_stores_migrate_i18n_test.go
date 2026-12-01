@@ -56,6 +56,20 @@ func TestMigrateMessagesPerLanguage(t *testing.T) {
 		}
 	})
 
+	t.Run("ru via LANG", func(t *testing.T) {
+		// К-3: LANG is the last of the three variables the resolver reads, so a
+		// bare LANG must localize the command too.
+		root := regSandbox(t)
+		migWriteFile(t, migLegacyDir(root), "T-0001-open.md", migTicketBody(1, "main"))
+		code, stdout, _ := runRegCLI(t, []string{"stores", "migrate"}, map[string]string{"LANG": "ru_RU.UTF-8"})
+		if code != 0 {
+			t.Fatalf("stores migrate = %d, want 0", code)
+		}
+		if !strings.Contains(stdout, "ticket: план: файлов 1") {
+			t.Errorf("LANG=ru plan = %q", stdout)
+		}
+	})
+
 	t.Run("ru hint", func(t *testing.T) {
 		root := regSandbox(t)
 		migWriteFile(t, migLegacyDir(root), "T-0001-open.md", migTicketBody(1, "main"))
