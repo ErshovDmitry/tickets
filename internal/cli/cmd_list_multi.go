@@ -176,16 +176,7 @@ func writeMultiList(selected []storeEntry, o listOptions, lang domain.Lang, lg *
 			fmt.Fprintln(stderr, domain.WarnStoreUnavailable(lang, e.name))
 			continue
 		}
-		var tickets []domain.Ticket
-		var warnings []store.ParseWarning
-		switch o.want {
-		case "archive":
-			tickets, warnings = st.ListArchive()
-		case "deleted":
-			tickets, warnings = st.ListDeleted()
-		default:
-			tickets, warnings = st.List()
-		}
+		tickets, warnings := listTicketsForWant(st, o.want)
 		// Parse and duplicate warnings carry the store prefix in multi-mode
 		// only (plan §4); single-store list keeps its byte-exact lines.
 		for _, w := range warnings {
