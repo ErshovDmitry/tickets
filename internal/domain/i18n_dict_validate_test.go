@@ -158,11 +158,20 @@ func stringFieldSetters(dj *dictJSON) map[string]*string {
 		"msgRegistryRemoved":            &dj.MsgRegistryRemoved,
 		"registryReasonDefault":         &dj.RegistryReasonDefault,
 		"registryTimestampUnknown":      &dj.RegistryTimestampUnknown,
+		"warnLegacyStoreFound":          &dj.WarnLegacyStoreFound,
+		"storesMigrateNothing":          &dj.StoresMigrateNothing,
+		"storesMigratePlanLine":         &dj.StoresMigratePlanLine,
+		"storesMigratePlanSummary":      &dj.StoresMigratePlanSummary,
+		"storesMigrateConflictLine":     &dj.StoresMigrateConflictLine,
+		"storesMigrateConflictAbort":    &dj.StoresMigrateConflictAbort,
+		"storesMigrateApplied":          &dj.StoresMigrateApplied,
+		"errMigrateLegacy":              &dj.ErrMigrateLegacy,
+		"errMigrateApply":               &dj.ErrMigrateApply,
 	}
 }
 
 // TestValidateDictStringFieldsCovered guards the setter table: dictJSON must
-// have exactly 130 string fields, every one covered by stringFieldSetters,
+// have exactly 139 string fields, every one covered by stringFieldSetters,
 // and each setter must point at the struct field carrying the same json tag.
 // A newly added string field without a test case fails here.
 func TestValidateDictStringFieldsCovered(t *testing.T) {
@@ -192,8 +201,8 @@ func TestValidateDictStringFieldsCovered(t *testing.T) {
 		}
 		*sp = ""
 	}
-	if stringFields != 130 {
-		t.Errorf("dictJSON: expected 130 string fields, got %d", stringFields)
+	if stringFields != 139 {
+		t.Errorf("dictJSON: expected 139 string fields, got %d", stringFields)
 	}
 	if len(setters) != stringFields {
 		t.Errorf("setter table: expected %d entries, got %d", stringFields, len(setters))
@@ -255,8 +264,8 @@ func TestValidateDictHeaders(t *testing.T) {
 // expects the "<jsonKey>: empty" error for it.
 func TestValidateDictEmptyFields(t *testing.T) {
 	probe := stringFieldSetters(&dictJSON{})
-	if len(probe) != 130 {
-		t.Fatalf("setter table: expected 130 entries, got %d", len(probe))
+	if len(probe) != 139 {
+		t.Fatalf("setter table: expected 139 entries, got %d", len(probe))
 	}
 	for key := range probe {
 		t.Run(key, func(t *testing.T) {

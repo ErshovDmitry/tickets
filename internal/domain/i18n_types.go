@@ -215,6 +215,17 @@ type dict struct {
 	msgRegistryRemoved         string // 1 %s: the removed project name
 	registryReasonDefault      string // no placeholders (stored audit reason)
 	registryTimestampUnknown   string // no placeholders (empty timestamp)
+
+	// T-0256: legacy-store diagnostics and `ticket stores migrate`.
+	warnLegacyStoreFound       string // 1 %s: legacy store path
+	storesMigrateNothing       string // no placeholders
+	storesMigratePlanLine      string // 2 %s: file name, action
+	storesMigratePlanSummary   string // 2 %s: file count, target store path
+	storesMigrateConflictLine  string // 1 %s: conflicting file name
+	storesMigrateConflictAbort string // 1 %s: conflict count
+	storesMigrateApplied       string // 2 %s: file count, backup path
+	errMigrateLegacy           string // 1 %s: legacy store path
+	errMigrateApply            string // 2 %s: stage, detail
 }
 
 // Init error classes returned (wrapped) by loadFromFS and stored by the

@@ -7,6 +7,7 @@ package cli_test
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -164,5 +165,34 @@ func TestStoresExtraArgsRejected(t *testing.T) {
 	code, _, _ := runRegCLI(t, []string{"stores", "extra"}, map[string]string{})
 	if code != 1 {
 		t.Fatalf("stores extra = %d, want 1", code)
+	}
+}
+
+// TestStoresLegacyHintAdded covers T-0256/К-5: the inventory gains one stderr
+// line naming the pre-T-0249 store, while stdout and the exit code stay exactly
+// what they are without it. Existing stores cases are untouched.
+func TestStoresLegacyHintAdded(t *testing.T) {
+	root := regSandbox(t)
+	regWriteRegistry(t, root, "")
+	code, _, stderr := runRegCLI(t, []string{"stores"}, map[string]string{"TICKET_LANG": "en"})
+	if code != 0 {
+		t.Fatalf("stores = %d, want 0", code)
+	}
+	if stderr != "" {
+		t.Fatalf("stderr = %q, want empty without a legacy store", stderr)
+	}
+	legacy := filepath.Join(regUserConfigDir(root), "tickets")
+	if err := os.MkdirAll(legacy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	withHint, stdout, stderr := runRegCLI(t, []string{"stores"}, map[string]string{"TICKET_LANG": "en"})
+	if withHint != code {
+		t.Errorf("exit changed by the hint: %d, want %d", withHint, code)
+	}
+	if stdout == "" {
+		t.Error("stdout must keep the inventory")
+	}
+	if !strings.Contains(stderr, "ticket: warning: legacy store found at "+legacy) {
+		t.Errorf("stderr = %q, want the legacy-store hint", stderr)
 	}
 }

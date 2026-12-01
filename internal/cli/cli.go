@@ -198,6 +198,12 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 			}
 			return cmdProjects(lang, stdout, stderr)
 		}
+		// T-0256: `stores migrate` is routed before the extra-args refusal.
+		// It takes no env map and no -C value on purpose: the source and the
+		// target are the global locations, not the current project's store.
+		if len(args) > 1 && args[1] == storesMigrateSub {
+			return cmdStoresMigrate(lang, args[2:], stdout, stderr)
+		}
 		if len(args) > 1 {
 			printUsage(stdout, stderr, lang)
 			return exitError

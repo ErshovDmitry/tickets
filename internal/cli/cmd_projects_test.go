@@ -230,3 +230,28 @@ func TestProjectsExtraArgsRejected(t *testing.T) {
 		t.Fatalf("projects extra = %d, want 1", code)
 	}
 }
+
+// TestProjectsLegacyHintAdded covers T-0256/К-5 for the projects inventory: the
+// hint is a stderr-only addition and the table plus the exit code are unchanged.
+func TestProjectsLegacyHintAdded(t *testing.T) {
+	root := regSandbox(t)
+	regWriteRegistry(t, root, "")
+	code, stdout, stderr := runRegCLI(t, []string{"projects"}, map[string]string{"TICKET_LANG": "en"})
+	if code != 0 || stderr != "" {
+		t.Fatalf("projects = %d (stderr %q), want 0 with empty stderr", code, stderr)
+	}
+	legacy := filepath.Join(regUserConfigDir(root), "tickets")
+	if err := os.MkdirAll(legacy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	withHint, hintedStdout, hintedStderr := runRegCLI(t, []string{"projects"}, map[string]string{"TICKET_LANG": "en"})
+	if withHint != code {
+		t.Errorf("exit changed by the hint: %d, want %d", withHint, code)
+	}
+	if hintedStdout != stdout {
+		t.Errorf("stdout changed by the hint:\n%q\n->\n%q", stdout, hintedStdout)
+	}
+	if !strings.Contains(hintedStderr, "legacy store found at "+legacy) {
+		t.Errorf("stderr = %q, want the legacy-store hint", hintedStderr)
+	}
+}

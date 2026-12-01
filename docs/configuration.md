@@ -160,6 +160,25 @@ On Windows the registry and the general store follow `os.UserConfigDir()` and th
 
 **Stale and moved projects.** `ticket projects` and `ticket stores` stat every path: a missing or non-directory path is shown as `exists=no` with the ticket count `-`. For registry entries only, that also sets `stale=yes` and prints a localized "project moved or deleted" diagnostic naming the project and its path — diagnostics only, never an automatic fix. The built-in general store is exempt: `exists=no` before `init` is normal and it is never reported as stale. If the resolver's registry tier picks an entry whose path is stale, the command fails (exit 1) with that diagnostic; the resolver does not keep walking to farther ancestors.
 
+## Legacy store (`os.UserConfigDir()/tickets`)
+
+Before T-0249 the global store lived one level higher, at `os.UserConfigDir()/tickets` (Linux `~/.config/tickets`, macOS `~/Library/Application Support/tickets`, Windows `%APPDATA%\tickets`). That path is not part of resolution any more — `ticket` never reads it, never writes it and never falls back to it — but an installation upgraded from such a binary still has it on disk.
+
+`ticket stores` and `ticket projects` point at it on stderr (one line naming the path and the migration command) and change nothing else: the table on stdout and the exit code are the same with and without that directory. The check is a single `Lstat`, so a symlink or a regular file at that path is not reported and no ticket is ever counted.
+
+`ticket stores migrate` moves it into the general store:
+
+```bash
+ticket stores migrate          # dry run: print the plan, write nothing
+ticket stores migrate --yes    # apply
+```
+
+A dry run prints one `<name> <new|present>` line per transferable ticket plus a summary and creates nothing — no directory, no lock, no temp file, no backup. `--yes` is a bare switch: the glued `--yes=true`, `-y`, `--force` and a repeated `--yes` are exit 1.
+
+The apply run is all-or-nothing and two-pass. It first inventories `tickets/`, `tickets/archive/` and `tickets/deleted/` of the legacy store and compares every file with the target store byte for byte: a same-named file with different bytes aborts the whole run before a single write (exit 1, the legacy store untouched), while identical bytes count as already migrated. Only then does it publish the remaining files with a no-replace link (temp file, `fsync` before close, link, temp removal) and finally move the legacy directory into `<config>/ticket/backups/legacy-tickets-<ts>` in one rename — a verified copy plus delete only when the rename reports a cross-device move. A failed run leaves the legacy store intact, and a repeated run picks up the remainder.
+
+Names, numbers, statuses and bodies are never rewritten: the numbering is per store, so `T-0001` keeps its number, its status and its bytes, and it is not deduplicated against the numbers already in the target store. The registry (`ticket.json`) is neither read nor written and gains no `general` entry. `-C`/`--tickets-dir` and `$TICKETS_DIR` are ignored — the source and the target are the global locations. Exit codes are 0 (plan printed, migration applied, nothing to migrate) and 1 (usage, unsafe legacy path, held lock, conflict, failed publication or backup).
+
 ## Flag precedence
 
 The global `-C` / `--tickets-dir` flag overrides `TICKETS_DIR` for a single invocation. Full resolution order for the tickets directory is in [installation.md](installation.md).

@@ -33,6 +33,7 @@ func cmdProjects(lang domain.Lang, stdout, stderr io.Writer) int {
 		return code
 	}
 	printStoreTable(lang, stdout, stderr, entries)
+	printLegacyStoreHint(lang, stderr)
 	return exitOK
 }
 

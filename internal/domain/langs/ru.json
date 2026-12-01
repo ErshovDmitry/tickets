@@ -136,5 +136,15 @@
   "msgRegistryUpdated": "ticket: проект %s изменён (создан %s, изменён %s)",
   "msgRegistryRemoved": "ticket: проект %s удалён",
   "registryReasonDefault": "причина не указана",
-  "registryTimestampUnknown": "неизвестно"
+  "registryTimestampUnknown": "неизвестно",
+
+  "warnLegacyStoreFound": "ticket: предупреждение: найден старый стор %s (до T-0249 общий стор жил здесь) — перенести: ticket stores migrate",
+  "storesMigrateNothing": "ticket: переносить нечего: старого стора или переносимых тикетов нет",
+  "storesMigratePlanLine": "  %s %s",
+  "storesMigratePlanSummary": "ticket: план: файлов %s в %s (запустите с --yes, чтобы применить)",
+  "storesMigrateConflictLine": "ticket: конфликт: %s (в целевом сторе другое содержимое)",
+  "storesMigrateConflictAbort": "ticket: перенос отменён: конфликтов %s, ничего не изменено",
+  "storesMigrateApplied": "ticket: перенесено файлов: %s; старый стор сохранён в %s",
+  "errMigrateLegacy": "ticket: не удалось прочитать старый стор %s",
+  "errMigrateApply": "ticket: сбой переноса (%s): %s"
 }
