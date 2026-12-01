@@ -34,17 +34,7 @@ func cmdList(st *store.Store, args []string, who, project string, lang domain.La
 		return exitError
 	}
 
-	var tickets []domain.Ticket
-	var warnings []store.ParseWarning
-
-	switch o.want {
-	case "archive":
-		tickets, warnings = st.ListArchive()
-	case "deleted":
-		tickets, warnings = st.ListDeleted()
-	default:
-		tickets, warnings = st.List()
-	}
+	tickets, warnings := listTicketsForWant(st, o.want)
 
 	// Parse warnings are non-fatal: list shows successfully parsed tickets and returns 0. Broken ticket files are logged to stderr but do not block shell pipelines or automation.
 	logParseWarnings(st, warnings)
@@ -77,6 +67,22 @@ func reportDuplicates(st *store.Store, lang domain.Lang, stderr io.Writer) {
 	}
 	for _, c := range dups {
 		fmt.Fprintln(stderr, domain.WarnAmbiguousNumber(lang, c.Number, strings.Join(c.Paths, ", ")))
+	}
+}
+
+// listTicketsForWant collects the tickets of one list mode from a single
+// store: archive reads tickets/archive/, deleted reads tickets/deleted/ and
+// every other mode stays main-only. It is the shared dispatch of the
+// single-store and multi-store list paths (T-0250); the callers keep their
+// own warning rendering, which differs between the two modes.
+func listTicketsForWant(st *store.Store, want string) ([]domain.Ticket, []store.ParseWarning) {
+	switch want {
+	case "archive":
+		return st.ListArchive()
+	case "deleted":
+		return st.ListDeleted()
+	default:
+		return st.List()
 	}
 }
 
