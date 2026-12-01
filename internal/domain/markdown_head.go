@@ -128,6 +128,9 @@ func applyHeadMeta(t *Ticket, line string) bool {
 		case "Project":
 			t.Project = values[0]
 			storeMeta(t, "Project", line, values[0])
+		case "Tool":
+			t.Tool = values[0]
+			storeMeta(t, "Tool", line, values[0])
 		case "Created":
 			if len(values) == 2 {
 				t.Created, t.Who = parseTS(values[0]), values[1]

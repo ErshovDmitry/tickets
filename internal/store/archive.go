@@ -207,7 +207,7 @@ func (s *Store) archiveOneLocked(n int, who string) (string, error) {
 		return "", fmt.Errorf("store: lstat target: %w", lerr)
 	}
 	old := filepath.Join(cur.dir, cur.Name)
-	body, rerr := renderArchived(old, cur.fileEntry, who)
+	body, rerr := renderArchived(old, cur.fileEntry, who, s.toolVersion)
 	if rerr != nil {
 		return "", rerr
 	}
@@ -221,8 +221,9 @@ func (s *Store) archiveOneLocked(n int, who string) (string, error) {
 // renderArchived reads the ticket at path, appends the archive journal
 // entry and returns the rendered body. The filename-derived status
 // (entry.Status) stays authoritative; the body's "- Статус: " line is
-// untrusted (V16/V19).
-func renderArchived(path string, entry fileEntry, who string) ([]byte, error) {
+// untrusted (V16/V19). toolVersion is the writer-version stamp (T-0263);
+// empty leaves the Tool slot untouched.
+func renderArchived(path string, entry fileEntry, who, toolVersion string) ([]byte, error) {
 	tk, _, unknown, err := readTicketFile(path, entry.Number)
 	if err != nil {
 		return nil, fmt.Errorf("store: read %s: %w", entry.Name, err)
@@ -233,6 +234,7 @@ func renderArchived(path string, entry fileEntry, who string) ([]byte, error) {
 		Who:      who,
 		Archived: true,
 	})
+	stampToolVersion(tk, toolVersion)
 	body, err := domain.Render(tk, unknown)
 	if err != nil {
 		return nil, fmt.Errorf("store: render: %w", err)

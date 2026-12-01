@@ -47,8 +47,13 @@ type Ticket struct {
 	Comments string
 	Who      string
 	Project  string
-	Created  time.Time
-	Journal  []JournalEntry
+	// Tool records the writer version of the last binary that rewrote the
+	// file ("ticket v2.2.0" / "ticket dev", T-0263). The slot is optional:
+	// an empty Tool means the file carries no Tool line and Render emits
+	// none, so a store without the slot stays byte-canonical.
+	Tool    string
+	Created time.Time
+	Journal []JournalEntry
 	// Unknown holds manual bytes after the journal section, preserved verbatim.
 	Unknown []byte
 	// HeadStray holds unrecognized head lines (any line in the head zone
@@ -93,7 +98,8 @@ type rawTemplates struct {
 }
 
 // metaSegments is one meta line as literal text around its value slots.
-// Single-slot metas (Status/Priority/Project) render Prefix+value+Suffix
+// Single-slot metas (Status/Priority/Project/Tool) render
+// Prefix+value+Suffix
 // (Middle is empty); the two-slot Created renders
 // Prefix+timestamp+Middle+author+Suffix.
 type metaSegments struct {

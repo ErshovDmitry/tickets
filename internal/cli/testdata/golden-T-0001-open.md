@@ -4,6 +4,7 @@
 - Priority (Приоритет): high
 - Created (Создан): 2026-09-02 03:24 · by (кем): erdmitry
 - Project (Проект): tickets
+- Tool (Инструмент): ticket dev
 
 ## Summary (Кратко)
 

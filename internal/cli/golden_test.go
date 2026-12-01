@@ -55,6 +55,7 @@ func TestGoldenRawBytes(t *testing.T) {
 		Details:  goldenDetails,
 		Who:      goldenWho,
 		Project:  "tickets",
+		Tool:     domain.ToolLabel("dev"),
 		Lang:     domain.LangRU,
 		Created:  created,
 		Journal: []domain.JournalEntry{{

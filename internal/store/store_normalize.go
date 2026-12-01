@@ -155,6 +155,17 @@ func (s *Store) normalizeOneLocked(p string, e fileEntry, o NormalizeOptions, re
 		res.Changed = append(res.Changed, p)
 		return nil
 	}
+	// A2 (T-0263): the file is being rewritten anyway, so it also gets the
+	// writer-version stamp. The stamp comes AFTER the byte comparison: a
+	// canonical file without the slot is a no-op above and is never
+	// rewritten for the stamp alone (the dry-run contract).
+	if s.toolVersion != "" {
+		stampToolVersion(tk, s.toolVersion)
+		rendered, rerr = domain.Render(tk, unknown)
+		if rerr != nil {
+			return fmt.Errorf("store: render %s: %w", e.Name, rerr)
+		}
+	}
 	return s.commitNormalizedLocked(p, e, rendered, res)
 }
 

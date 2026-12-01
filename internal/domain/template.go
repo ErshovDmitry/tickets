@@ -28,11 +28,15 @@ type newTicketData struct {
 	// without details (T-0109).
 	DetailsFormat string
 
-	// Meta lines with their values already substituted.
+	// Meta lines with their values already substituted. ToolLine stays ""
+	// when the ticket carries no Tool slot (T-0263): the template's
+	// {{if .ToolLine}} guard then emits no line, keeping the pre-T-0263
+	// bytes for slot-less tickets.
 	StatusLine   string
 	PriorityLine string
 	CreatedLine  string
 	ProjectLine  string
+	ToolLine     string
 
 	// Section header lines, dict order: Summary, Details, UserComments,
 	// Comments, Journal.
@@ -58,6 +62,10 @@ func newData(t *Ticket) newTicketData {
 	if normalized.Details != "" {
 		normalized.Details = spaceDetailBlocks(normalized.Details)
 	}
+	toolLine := ""
+	if t.Tool != "" {
+		toolLine = fmt.Sprintf(d.toolFmt, t.Tool)
+	}
 	return newTicketData{
 		Ticket:             normalized,
 		Number:             fmt.Sprintf("%04d", t.Number),
@@ -68,6 +76,7 @@ func newData(t *Ticket) newTicketData {
 		PriorityLine:       fmt.Sprintf(d.priorityFmt, t.Priority),
 		CreatedLine:        fmt.Sprintf(d.createdFmt, t.Created.Format(tsLayout), t.Who),
 		ProjectLine:        fmt.Sprintf(d.projectFmt, t.Project),
+		ToolLine:           toolLine,
 		HeaderSummary:      d.headers[0],
 		HeaderDetails:      d.headers[1],
 		HeaderUserComments: d.headers[2],

@@ -63,6 +63,19 @@ func Render(t *Ticket, unknown []byte) ([]byte, error) {
 	} else {
 		fmt.Fprintf(&b, d.projectFmt+"\n", t.Project)
 	}
+	// The Tool slot is optional (T-0263): an empty Tool emits no line at
+	// all — the guard covers both the raw segment and the dict emission —
+	// so a store without the slot stays byte-canonical.
+	if t.Tool != "" {
+		if seg, ok := t.RawTemplates.Meta["Tool"]; ok {
+			b.WriteString(seg.Prefix)
+			b.WriteString(t.Tool)
+			b.WriteString(seg.Suffix)
+			b.WriteString("\n")
+		} else {
+			fmt.Fprintf(&b, d.toolFmt+"\n", t.Tool)
+		}
+	}
 	b.WriteString("\n")
 
 	// Head-strays anchor right after the metadata block, before the

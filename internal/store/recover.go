@@ -244,15 +244,15 @@ func (s *Store) verifyPair(n int, sel, oth *locatedFile) error {
 	return &RecoveryStateError{Number: n, Keep: sel.Name, Other: oth.Name, Reason: RecoverReasonDivergent}
 }
 
-// crashSignature reports whether newLoc's file is exactly oldLoc's file
-// plus one trailing journal record From=old status → To=new status, where
-// oldLoc's file does not itself already end in that same transition (a
-// duplicate terminal record marks a replayed commit, not an interrupted
-// one). The filename statuses are authoritative (V19); comparison is
-// content-based, never path-order-based. Equality is proven by
-// re-rendering both tickets: the render covers every parsed field, the
-// unknown trailer bytes and the raw templates, so any difference fails
-// the comparison.
+// crashSignature reports whether newLoc's file is exactly oldLoc's
+// file plus one trailing journal record From=old status → To=new
+// status, where oldLoc's file does not itself already end in that same
+// transition (a duplicate terminal record marks a replayed commit, not
+// an interrupted one). The filename statuses are authoritative (V19);
+// comparison is content-based, never path-order-based. Equality is
+// proven by re-rendering both tickets — every parsed field, the unknown
+// trailer bytes and the raw templates — with the version-dependent Tool
+// slot (T-0263) blanked on both halves first.
 func (s *Store) crashSignature(oldLoc, newLoc *locatedFile) (bool, error) {
 	oldTk, _, oldUnknown, err := readTicketFile(filepath.Join(oldLoc.dir, oldLoc.Name), oldLoc.Number)
 	if err != nil {
@@ -284,10 +284,10 @@ func (s *Store) crashSignature(oldLoc, newLoc *locatedFile) (bool, error) {
 			return false, nil
 		}
 	}
-	oldTk.Status = oldLoc.Status
+	oldTk.Status, oldTk.Tool = oldLoc.Status, ""
 	stripped := *newTk
 	stripped.Journal = stripped.Journal[:len(stripped.Journal)-1]
-	stripped.Status = oldLoc.Status
+	stripped.Status, stripped.Tool = oldLoc.Status, ""
 	oldBody, err := domain.Render(oldTk, oldUnknown)
 	if err != nil {
 		return false, fmt.Errorf("store: recover: render %s: %w", oldLoc.Name, err)

@@ -26,11 +26,12 @@ type dict struct {
 	// Index order: Summary, Details, UserComments, Comments, Journal.
 	headers [5]string
 
-	// Meta emission forms with %s placeholder(s). Status/Priority/Project
-	// have one slot; Created has two (timestamp · by author).
+	// Meta emission forms with %s placeholder(s). Status/Priority/Project/
+	// Tool have one slot; Created has two (timestamp · by author).
 	statusFmt   string
 	priorityFmt string
 	projectFmt  string
+	toolFmt     string
 	createdFmt  string
 
 	// Stubs for empty Details and UserComments. No stub for Comments (by

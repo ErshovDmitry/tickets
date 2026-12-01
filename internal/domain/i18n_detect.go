@@ -53,12 +53,13 @@ func validSuffix(s string) bool {
 	return !strings.Contains(s, "(") && !strings.Contains(s, ")") && !strings.Contains(s, "##")
 }
 
-// matchMetaLine tries to parse line as a meta line (Status/Priority/Created/
-// Project). It returns (key, langSignal, dictMatched, values, ok): key is the
-// canonical meta key; langSignal is the dict lang for an exact form match,
-// LangEN otherwise; dictMatched reports an exact dict form (plain EN counts,
-// a free suffix does not) for detectLang; values holds one value, or two
-// for Created (timestamp, author).
+// matchMetaLine tries to parse line as a meta line
+// (Status/Priority/Created/Project/Tool). It returns (key, langSignal,
+// dictMatched, values, ok): key is the canonical meta key; langSignal is
+// the dict lang for an exact form match, LangEN otherwise; dictMatched
+// reports an exact dict form (plain EN counts, a free suffix does not) for
+// detectLang; values holds one value, or two for Created (timestamp,
+// author).
 func matchMetaLine(line string) (metaKey string, lang Lang, dictMatched bool, values []string, ok bool) {
 	// Try all dicts: match emission forms against line.
 	for _, entry := range allDicts {
@@ -72,6 +73,7 @@ func matchMetaLine(line string) (metaKey string, lang Lang, dictMatched bool, va
 		"Status":   "- Status: ",
 		"Priority": "- Priority: ",
 		"Project":  "- Project: ",
+		"Tool":     "- Tool: ",
 	}
 	for k, prefix := range enPlain {
 		if strings.HasPrefix(line, prefix) {
@@ -87,7 +89,7 @@ func matchMetaLine(line string) (metaKey string, lang Lang, dictMatched bool, va
 	}
 
 	// Try EN canonical with free suffix: "- Name (suffix): value".
-	for k, canonical := range map[string]string{"Status": "Status", "Priority": "Priority", "Project": "Project"} {
+	for k, canonical := range map[string]string{"Status": "Status", "Priority": "Priority", "Project": "Project", "Tool": "Tool"} {
 		prefix := "- " + canonical + " ("
 		if strings.HasPrefix(line, prefix) {
 			if idx := strings.Index(line[len(prefix):], "): "); idx >= 0 {
@@ -125,11 +127,12 @@ func matchMetaLine(line string) (metaKey string, lang Lang, dictMatched bool, va
 }
 
 func tryMetaDict(line string, d *dict) (string, []string, bool) {
-	// Status/Priority/Project: "- Label (suffix): value"
+	// Status/Priority/Project/Tool: "- Label (suffix): value"
 	for k, prefix := range map[string]string{
 		"Status":   d.statusFmt[:len(d.statusFmt)-2], // strip " %s"
 		"Priority": d.priorityFmt[:len(d.priorityFmt)-2],
 		"Project":  d.projectFmt[:len(d.projectFmt)-2],
+		"Tool":     d.toolFmt[:len(d.toolFmt)-2],
 	} {
 		if strings.HasPrefix(line, prefix) {
 			val := line[len(prefix):]

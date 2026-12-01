@@ -7,6 +7,8 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Added
 
+- Ticket files now record the `ticket` version that wrote them last: an optional meta line `- Tool: ticket v2.2.0` (Russian locale: `- Tool (Инструмент): ticket v2.2.0`) after `- Project:`. `ticket new` always writes it; `set`, `edit`, `comment`, `section set`, `archive` and `delete` update it whenever they rewrite the file, while `list`, `show` and `show --json` leave the file untouched and `recover` does not render it; a dev build writes `ticket dev`. The slot is optional — a file without it stays valid and canonical, `normalize` adds or updates it only in the files it rewrites anyway, and `normalize --dry-run` reports nothing for a store without it. An older binary keeps the line but moves it below the meta block on the next rewrite, with an extra blank line; `ticket normalize` from a new build restores the layout. The slot is documented in `docs/usage.md`, `docs/ru/usage.md`, both READMEs and the shipped `ticket-cli` skill (T-0263).
+
 ### Changed
 
 ### Fixed

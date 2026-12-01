@@ -183,6 +183,7 @@ func (s *Store) setStatusLocked(n int, next domain.Status, who, comment string) 
 		At:      time.Now(),
 	})
 
+	s.stampTool(tk)
 	rendered, rerr := domain.Render(tk, unknown)
 	if rerr != nil {
 		return "", nil, fmt.Errorf("store: render: %w", rerr)

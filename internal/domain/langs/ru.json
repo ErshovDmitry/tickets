@@ -3,6 +3,7 @@
   "statusFmt": "- Status (Статус): %s",
   "priorityFmt": "- Priority (Приоритет): %s",
   "projectFmt": "- Project (Проект): %s",
+  "toolFmt": "- Tool (Инструмент): %s",
   "createdFmt": "- Created (Создан): %s · by (кем): %s",
   "detailsStub": "<!-- что найдено, где (файл:строка), логи/вывод, как воспроизвести, предложение по исправлению -->",
   "detailsFormat": "<!-- Details = нумерованный список:\n1. <что> — <файл:строка>; <решение>\n-->",

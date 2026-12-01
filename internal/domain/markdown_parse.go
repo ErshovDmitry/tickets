@@ -92,9 +92,9 @@ func absorbLine(t *Ticket, details, userComments, comments *[]string, sec sectio
 
 // ParseHeader parses only the ticket head — the H1 line and the metadata
 // block — stopping at the first "## " section header (recognized or not)
-// or at EOF. It fills Number/Type/Title/Status/Priority/Created/Who/Project
-// and leaves the body sections (Details, Comments, Journal, Unknown) at
-// their zero values. Like Parse it is tolerant: it never fails on malformed
+// or at EOF. It fills Number/Type/Title/Status/Priority/Created/Who/
+// Project/Tool and leaves the body sections (Details, Comments, Journal,
+// Unknown) at their zero values. Like Parse it is tolerant: it never fails on malformed
 // input, so the returned error is always nil and exists only so callers can
 // treat header parsing as a fallible operation (mirroring Render). The
 // stop semantics mirror secHead in Parse: a meta/H1 line is consumed, any
