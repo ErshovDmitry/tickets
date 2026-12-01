@@ -47,6 +47,7 @@ func cmdStores(env map[string]string, flagDir string, lang domain.Lang, stdout, 
 		return exitError
 	}
 	printStoreTable(lang, stdout, stderr, entries)
+	printLegacyStoreHint(lang, stderr)
 	return exitOK
 }
 

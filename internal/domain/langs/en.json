@@ -136,5 +136,15 @@
   "msgRegistryUpdated": "ticket: project %s updated (created %s, updated %s)",
   "msgRegistryRemoved": "ticket: project %s removed",
   "registryReasonDefault": "no reason given",
-  "registryTimestampUnknown": "unknown"
+  "registryTimestampUnknown": "unknown",
+
+  "warnLegacyStoreFound": "ticket: warning: legacy store found at %s (the general store lived here before T-0249) — migrate with: ticket stores migrate",
+  "storesMigrateNothing": "ticket: nothing to migrate: no legacy store or no transferable tickets",
+  "storesMigratePlanLine": "  %s %s",
+  "storesMigratePlanSummary": "ticket: plan: %s file(s) into %s (run with --yes to apply)",
+  "storesMigrateConflictLine": "ticket: conflict: %s (the target store holds different content)",
+  "storesMigrateConflictAbort": "ticket: migration aborted: %s conflict(s), nothing was changed",
+  "storesMigrateApplied": "ticket: migrated %s file(s); the legacy store is archived at %s",
+  "errMigrateLegacy": "ticket: cannot read the legacy store %s",
+  "errMigrateApply": "ticket: migration failed (%s): %s"
 }

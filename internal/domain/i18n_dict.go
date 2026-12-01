@@ -165,6 +165,16 @@ type dictJSON struct {
 	MsgRegistryRemoved         string `json:"msgRegistryRemoved"`
 	RegistryReasonDefault      string `json:"registryReasonDefault"`
 	RegistryTimestampUnknown   string `json:"registryTimestampUnknown"`
+
+	WarnLegacyStoreFound       string `json:"warnLegacyStoreFound"`
+	StoresMigrateNothing       string `json:"storesMigrateNothing"`
+	StoresMigratePlanLine      string `json:"storesMigratePlanLine"`
+	StoresMigratePlanSummary   string `json:"storesMigratePlanSummary"`
+	StoresMigrateConflictLine  string `json:"storesMigrateConflictLine"`
+	StoresMigrateConflictAbort string `json:"storesMigrateConflictAbort"`
+	StoresMigrateApplied       string `json:"storesMigrateApplied"`
+	ErrMigrateLegacy           string `json:"errMigrateLegacy"`
+	ErrMigrateApply            string `json:"errMigrateApply"`
 }
 
 // loadDict parses JSON data into a dict, with validation.

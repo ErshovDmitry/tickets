@@ -109,6 +109,13 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
   ticket stores
       the selected-store diagnostics: the line selected=<project|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->,
       then general and the registry entries with exists/stale; an unresolved ordinary store is diagnostics (exit 0), not an error
+  ticket stores migrate [--yes]
+      move the pre-T-0249 store (os.UserConfigDir()/tickets) into the general store, keeping every file name, number, status and byte;
+      a dry run by default: it prints one '  <name> <new|present>' line per transferable ticket plus a summary and writes nothing — no directory, no lock, no temp file, no backup;
+      --yes is a bare switch (a glued --yes=true is a usage error) and applies the move: the target store is created when missing, files are published with a no-replace link,
+      and the legacy directory becomes <config>/ticket/backups/legacy-tickets-<ts> in one rename (a verified copy plus delete only when the rename reports a cross-device move);
+      a same-named file with different bytes in the target store aborts the whole run before anything is written (exit 1, the legacy store untouched); identical bytes count as already migrated;
+      -C/--tickets-dir and $TICKETS_DIR are ignored: the source and the target are the global locations; nothing to migrate is exit 0 and a repeated run is a no-op
 
 Global flag (before the command, every command):
   -C <path>, --tickets-dir <path>

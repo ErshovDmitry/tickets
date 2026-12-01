@@ -150,6 +150,23 @@ ticket stores
 
 Prints the selected-store diagnostics: the line `selected=<project|-> tier=<--tickets-dir|TICKETS_DIR|scan|registry|none> path=<...|->`, then the same inventory table as `projects`. An unresolved ordinary store is diagnostics (`tier=none`), not an error — exit 0; a broken registry or a failed explicit `-C`/`TICKETS_DIR` path is exit 1.
 
+### `stores migrate`
+
+```text
+ticket stores migrate [--yes]
+```
+
+Moves the PRE-T-0249 store — `os.UserConfigDir()/tickets` (Linux `~/.config/tickets`, macOS `~/Library/Application Support/tickets`, Windows `%APPDATA%\tickets`) — into the built-in general store `os.UserConfigDir()/ticket/tickets`, keeping every file name, number, status and byte. It is a DRY RUN unless `--yes` is given.
+
+- 🔴 A dry run writes NOTHING: no target directory, no lock, no temp file, no backup. It prints one `<name> <new|present>` line per transferable ticket (`tickets/`, `tickets/archive/`, `tickets/deleted/`; only canonical `T-NNNN-<status>.md` regular files count) plus a summary naming the target store.
+- 🔴 `--yes` is a BARE switch: `--yes=true`, `-y`, `--force`, a positional argument and a repeated `--yes` are usage errors (exit 1). `-C`/`--tickets-dir` and `$TICKETS_DIR` are IGNORED — the source and the target are the global locations.
+- 🔴 All-or-nothing, two passes: every file is compared with the target store BYTE FOR BYTE first. A same-named file with different bytes aborts the whole run before a single write (exit 1, the legacy store untouched); identical bytes mean "already migrated" and are skipped, which is what makes a retry pick up the remainder.
+- Publication keeps a target file that already exists (a no-replace link, never a rename over an existing name) and syncs before closing; the legacy directory then becomes `<config>/ticket/backups/legacy-tickets-<ts>` in ONE rename (a verified copy plus delete only when the rename reports a cross-device move).
+- Names and numbers are never rewritten or deduplicated: the numbering is per store, so `T-0001` stays `T-0001` with its status and its body. The registry `ticket.json` is neither read nor written.
+- Exit codes stay inside 0/1: `0` plan printed, migration applied, nothing to migrate; `1` usage, unsafe legacy path (symlink or regular file), held lock, conflict, failed publication or backup.
+
+`ticket stores` and `ticket projects` print a one-line stderr hint naming the legacy store when it exists; it never changes their stdout or exit code.
+
 ### `set`
 
 ```text
