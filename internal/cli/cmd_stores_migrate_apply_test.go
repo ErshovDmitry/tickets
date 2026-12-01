@@ -171,7 +171,7 @@ func TestMigrateCrossDeviceFallback(t *testing.T) {
 		t.Skip("EXDEV is the unix spelling; the windows classification has its own test")
 	}
 	t.Run("cross device copies and removes", func(t *testing.T) {
-		root, leg, gen := migUnitSandbox(t)
+		_, leg, gen := migUnitSandbox(t)
 		for _, name := range []string{"T-0001-open.md", "T-0002-open.md"} {
 			migUnitWrite(t, leg, name, "body of "+name+"\n")
 		}
@@ -194,7 +194,11 @@ func TestMigrateCrossDeviceFallback(t *testing.T) {
 		if got := migTickets(migList(t, gen)); len(got) != 2 {
 			t.Errorf("target store = %v, want both tickets", got)
 		}
-		backups := migList(t, filepath.Join(root, ".config", "ticket", "backups"))
+		// The backup lives in <config>/ticket/backups, the parent of the general
+		// store. Deriving it from gen keeps the assertion off any one platform's
+		// config root: on darwin it is ~/Library/Application Support, on windows
+		// %APPDATA%, and only the linux default is ~/.config.
+		backups := migList(t, filepath.Join(filepath.Dir(gen), "backups"))
 		if len(backups) != 1 || !strings.HasPrefix(backups[0], migrateBackupPrefix) {
 			t.Errorf("backups = %v, want one legacy-tickets-* directory", backups)
 		}
