@@ -76,6 +76,11 @@ type Store struct {
 	// Logger then falls back to a discarding logger. New and NewReadOnly
 	// leave it nil (zero value).
 	logger *slog.Logger
+
+	// toolVersion is the binary version stamped into the Tool meta slot of
+	// every ticket the Store rewrites (T-0263); empty (the default)
+	// disables stamping, so unit tests render the pre-T-0263 bytes.
+	toolVersion string
 }
 
 // Option configures a Store built by New or NewReadOnly.
@@ -86,6 +91,27 @@ type Option func(*Store)
 // as no injection: Logger then returns a discarding logger.
 func WithLogger(l *slog.Logger) Option {
 	return func(s *Store) { s.logger = l }
+}
+
+// WithToolVersion sets the binary version stamped into the Tool meta slot
+// of every ticket the Store rewrites (T-0263). An empty v disables
+// stamping: rendered files carry no Tool line.
+func WithToolVersion(v string) Option {
+	return func(s *Store) { s.toolVersion = v }
+}
+
+// stampTool records the writer version in tk's Tool slot; a Store built
+// without WithToolVersion leaves tk untouched.
+func (s *Store) stampTool(tk *domain.Ticket) {
+	stampToolVersion(tk, s.toolVersion)
+}
+
+// stampToolVersion is the free-function form for render helpers that
+// receive the version as a parameter (renderArchived, renderDeleted).
+func stampToolVersion(tk *domain.Ticket, version string) {
+	if version != "" {
+		tk.Tool = domain.ToolLabel(version)
+	}
 }
 
 // Logger returns the logger injected by WithLogger. When nothing usable was
@@ -214,6 +240,9 @@ func (s *Store) Find(n int) (domain.Ticket, error) {
 //   - If t.Status is empty it is set to open before the lock is taken;
 //     this assignment persists even when Create later returns an error.
 //   - On success t.Number holds the assigned number.
+//   - Every numbering attempt that reaches rendering also stamps t.Tool
+//     with the writer version (WithToolVersion, T-0263); like Number, a
+//     later error leaves the stamp in place.
 //   - Early-out errors (a nil ticket or a non-open status) leave t
 //     untouched.
 //   - A competing file with the same number detected after the write

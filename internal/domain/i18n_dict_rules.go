@@ -61,6 +61,7 @@ var (
 	getStatusFmt                   = func(dj dictJSON) string { return dj.StatusFmt }
 	getPriorityFmt                 = func(dj dictJSON) string { return dj.PriorityFmt }
 	getProjectFmt                  = func(dj dictJSON) string { return dj.ProjectFmt }
+	getToolFmt                     = func(dj dictJSON) string { return dj.ToolFmt }
 	getCreatedFmt                  = func(dj dictJSON) string { return dj.CreatedFmt }
 	getDetailsStub                 = func(dj dictJSON) string { return dj.DetailsStub }
 	getDetailsFormat               = func(dj dictJSON) string { return dj.DetailsFormat }
@@ -139,6 +140,7 @@ var dictValidationRules = append([]dictRule{
 	nonEmpty("statusFmt", getStatusFmt),
 	nonEmpty("priorityFmt", getPriorityFmt),
 	nonEmpty("projectFmt", getProjectFmt),
+	nonEmpty("toolFmt", getToolFmt),
 	nonEmpty("createdFmt", getCreatedFmt),
 	nonEmpty("detailsStub", getDetailsStub),
 	nonEmpty("detailsFormat", getDetailsFormat),
@@ -153,6 +155,7 @@ var dictValidationRules = append([]dictRule{
 	count("statusFmt", "s", 1, getStatusFmt),
 	count("priorityFmt", "s", 1, getPriorityFmt),
 	count("projectFmt", "s", 1, getProjectFmt),
+	count("toolFmt", "s", 1, getToolFmt),
 	count("createdFmt", "s", 2, getCreatedFmt),
 	count("journalCreation", "s", 2, getJournalCreation),
 	count("journalTransition", "s", 3, getJournalTransition),

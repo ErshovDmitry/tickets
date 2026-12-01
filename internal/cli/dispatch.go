@@ -53,7 +53,7 @@ func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang
 	var st *store.Store
 	var err error
 	if cmd == "new" || cmd == "set" || cmd == "archive" || cmd == "recover" || cmd == "delete" || cmd == "edit" || cmd == "comment" || cmd == "section" || cmd == "normalize" && !nf.dryRun {
-		st, err = store.New(dir, store.WithLogger(lg))
+		st, err = store.New(dir, store.WithLogger(lg), store.WithToolVersion(version))
 	} else { // list, show, normalize --dry-run
 		st, err = store.NewReadOnly(dir, store.WithLogger(lg))
 	}

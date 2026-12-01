@@ -116,7 +116,7 @@ func (s *Store) deleteOneLocked(ref string, force bool, who string) (string, err
 		return "", fmt.Errorf("store: lstat target: %w", lerr)
 	}
 	old := filepath.Join(cur.dir, cur.Name)
-	body, rerr := renderDeleted(old, cur.fileEntry, who)
+	body, rerr := renderDeleted(old, cur.fileEntry, who, s.toolVersion)
 	if rerr != nil {
 		return "", rerr
 	}
@@ -133,8 +133,10 @@ func (s *Store) deleteOneLocked(ref string, force bool, who string) (string, err
 // The filename-derived status (entry.Status) is the transition's
 // From; the rendered status is deleted. Everything else — metadata,
 // sections, Unknown, RawTemplates, prior journal lines — survives
-// the parse/render round trip (mirrors renderArchived).
-func renderDeleted(path string, entry fileEntry, who string) ([]byte, error) {
+// the parse/render round trip (mirrors renderArchived). toolVersion
+// is the writer-version stamp (T-0263); empty leaves the Tool slot
+// untouched.
+func renderDeleted(path string, entry fileEntry, who, toolVersion string) ([]byte, error) {
 	tk, _, unknown, err := readTicketFile(path, entry.Number)
 	if err != nil {
 		return nil, fmt.Errorf("store: read %s: %w", entry.Name, err)
@@ -146,6 +148,7 @@ func renderDeleted(path string, entry fileEntry, who string) ([]byte, error) {
 		Who:  who,
 		At:   time.Now(),
 	})
+	stampToolVersion(tk, toolVersion)
 	body, err := domain.Render(tk, unknown)
 	if err != nil {
 		return nil, fmt.Errorf("store: render: %w", err)

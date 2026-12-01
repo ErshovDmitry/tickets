@@ -130,6 +130,7 @@ func (s *Store) createLocked(t *domain.Ticket) (int, error) {
 			}
 			return 0, fmt.Errorf("store: open %s: %w", fname, err)
 		}
+		s.stampTool(t)
 		body, rerr := domain.RenderNewTicket(t)
 		if rerr != nil {
 			return 0, scrubFile(fmt.Errorf("store: render: %w", rerr), f, path)

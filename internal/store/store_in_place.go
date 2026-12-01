@@ -49,6 +49,7 @@ func (s *Store) rewriteInPlaceLocked(n int, cur fileEntry, curDir string, mutate
 		return "", nil, err
 	}
 	tk.Journal = append(tk.Journal, entries...)
+	s.stampTool(tk)
 	rendered, err := domain.Render(tk, unknown)
 	if err != nil {
 		return "", nil, fmt.Errorf("store: render: %w", err)

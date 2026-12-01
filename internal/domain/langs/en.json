@@ -3,6 +3,7 @@
   "statusFmt": "- Status: %s",
   "priorityFmt": "- Priority: %s",
   "projectFmt": "- Project: %s",
+  "toolFmt": "- Tool: %s",
   "createdFmt": "- Created: %s · by: %s",
   "detailsStub": "<!-- what was found, where (file:line), logs/output, how to reproduce, fix proposal -->",
   "detailsFormat": "<!-- Details = numbered list:\n1. <what> — <file:line>; <fix>\n-->",

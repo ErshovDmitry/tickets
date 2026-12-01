@@ -11,6 +11,7 @@ type dictJSON struct {
 	StatusFmt                   string          `json:"statusFmt"`
 	PriorityFmt                 string          `json:"priorityFmt"`
 	ProjectFmt                  string          `json:"projectFmt"`
+	ToolFmt                     string          `json:"toolFmt"`
 	CreatedFmt                  string          `json:"createdFmt"`
 	DetailsStub                 string          `json:"detailsStub"`
 	DetailsFormat               string          `json:"detailsFormat"`

@@ -222,3 +222,68 @@ func TestRenderNewTicketMatchesRender(t *testing.T) {
 		})
 	}
 }
+
+// TestRenderNewTicketToolSlot pins the optional Tool meta line (T-0263):
+// a ticket carrying Tool renders the localized slot right after Project;
+// an empty Tool renders no line, keeping the pre-T-0263 bytes (the
+// {{if .ToolLine}} guard in new_ticket.md.tmpl).
+func TestRenderNewTicketToolSlot(t *testing.T) {
+	tests := []struct {
+		lang     Lang
+		tool     string
+		wantLine string
+	}{
+		{LangRU, "ticket v2.2.0", "- Tool (Инструмент): ticket v2.2.0"},
+		{LangEN, "ticket v2.2.0", "- Tool: ticket v2.2.0"},
+		{LangRU, "ticket dev", "- Tool (Инструмент): ticket dev"},
+	}
+	for _, tc := range tests {
+		t.Run(string(tc.lang)+"/"+tc.tool, func(t *testing.T) {
+			tk := newTestTicket()
+			tk.Lang = tc.lang
+			tk.Tool = tc.tool
+			out, err := RenderNewTicket(tk)
+			if err != nil {
+				t.Fatalf("RenderNewTicket: %v", err)
+			}
+			if !strings.Contains(string(out), tc.wantLine+"\n") {
+				t.Errorf("rendered ticket missing %q:\n%s", tc.wantLine, out)
+			}
+			// The slot sits directly after the Project line.
+			project := "- Project (Проект): tickets\n"
+			if tc.lang == LangEN {
+				project = "- Project: tickets\n"
+			}
+			if !strings.Contains(string(out), project+tc.wantLine+"\n\n") {
+				t.Errorf("Tool line not anchored after Project:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestRenderNewTicketNoToolSlot pins the guard: without Tool the template
+// emits no Tool line and the bytes equal the slot-less golden forms.
+func TestRenderNewTicketNoToolSlot(t *testing.T) {
+	for _, lang := range []Lang{LangRU, LangEN} {
+		t.Run(string(lang), func(t *testing.T) {
+			tk := newTestTicket()
+			tk.Lang = lang
+			out, err := RenderNewTicket(tk)
+			if err != nil {
+				t.Fatalf("RenderNewTicket: %v", err)
+			}
+			if strings.Contains(string(out), "- Tool") {
+				t.Errorf("slot-less render gained a Tool line:\n%s", out)
+			}
+			// Byte-invariant with the pre-T-0263 layout: Project is
+			// followed by exactly one blank line, then Summary.
+			project := "- Project (Проект): tickets\n\n## Summary"
+			if lang == LangEN {
+				project = "- Project: tickets\n\n## Summary"
+			}
+			if !strings.Contains(string(out), project) {
+				t.Errorf("slot-less layout drifted around Project:\n%s", out)
+			}
+		})
+	}
+}

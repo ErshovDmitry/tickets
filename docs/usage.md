@@ -438,6 +438,9 @@ The body payload is still copied verbatim: `normalize` adds no markdown spacing 
 - Lifecycle: `open` (new) → `wip` (in progress) → `done` (fixed) / `closed` (rejected/duplicate). `deleted` is terminal and read-only: only `ticket delete` assigns it, `set` (a reopen included) and `edit` refuse a ticket whose file lives in `tickets/deleted/`, and there is no undelete.
 - Types in the header: `BUG` — breakage; `OPS` — incident/maintenance; `TD` — tech debt; `ENH` — enhancement.
 - i18n: the file format follows `TICKET_LANG` at creation time. An English locale produces plain labels (`## Summary`, `- Status: open`); a Russian locale produces bilingual labels (`## Summary (Кратко)`, `- Status (Статус): open`). Tickets with Russian-only headers (`## Кратко`, `- Статус:`) are not recognised by the parser: those fields stay empty and the next `set` rewrites the file in the current format without them — fix such files by hand. Files in the pre-MD022 format (current format, but without the blank line after the heading) are read and normalised on the next `set`.
+- Provenance slot `- Tool: ticket v2.2.0` (Russian locale: `- Tool (Инструмент): ticket v2.2.0`), placed after `- Project:`: the version of the `ticket` binary that wrote the file LAST — the writer, not the author. A dev build writes `ticket dev`.
+- The slot is optional: a file without it is valid and canonical, and `ticket normalize --dry-run` reports nothing for such a store. `ticket new` always writes the slot; `set`, `edit`, `comment`, `section set`, `archive` and `delete` update it whenever they rewrite the file; `list`, `show` and `show --json` never touch the file, and `recover` does not render it. `normalize` adds or updates the slot only in the files it rewrites anyway.
+- An older binary does not lose the line — the unknown meta line is preserved as raw text — but on the next rewrite it moves below the meta block, with an extra blank line; `ticket normalize` from a new build restores the layout.
 - `ticket new` without `-d` (or with an empty `Details` value, e.g. from an empty file or stdin) inserts a format block into `Details` — the numbered-list rule: one item per line, `N. <what> — <file:line>; <fix>`.
 - Archive: `ticket archive` moves closed tickets into `tickets/archive/`; `list archive` shows the archive; `show` and `set` work with archived tickets — moving one back to `open`/`wip` returns it into work; `edit` edits an archived ticket in place, without moving it.
 - Deleted: `ticket delete` moves a ticket into `tickets/deleted/T-NNNN-deleted.md` (body, metadata and journal preserved, one journal line appended). The status is terminal and read-only; `list deleted` is the only mode that shows these tickets, `archive` ignores them, and ticket numbers are never reused.
@@ -452,6 +455,7 @@ Example ticket (`TICKET_LANG=en ticket new "Broken export" -t ENH -p low`):
 - Priority: low
 - Created: 2026-09-04 05:54 · by: erdmitry
 - Project: tmp
+- Tool: ticket v2.2.0
 
 ## Summary
 Broken export

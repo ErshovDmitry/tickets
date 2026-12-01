@@ -9,6 +9,7 @@ Cross-platform (Windows / Linux / macOS) CLI ticket system in Go.
 - Tickets are plain Markdown files `T-NNNN-<status>.md` in the project's `tickets/` directory — the single source of truth: readable by a human without any tools (`cat`, editor, `git diff`), no database.
 - One static binary `ticket` (`ticket.exe` on Windows), built with `CGO_ENABLED=0`, zero runtime dependencies.
 - Cross-platform counterpart of the bash version [init-tickets.md](https://gitlab.com/ai-dmitry/promts/-/blob/main/init-tickets.md).
+- New and rewritten ticket files record the `ticket` version that wrote them last (`- Tool: ticket v2.2.0`), so the provenance of a file survives upgrades; a file written by an older build may carry no such line, and that is valid.
 
 ## 🎬 Video
 

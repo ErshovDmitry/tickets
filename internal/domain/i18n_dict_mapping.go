@@ -14,6 +14,7 @@ func dictFromJSON(dj dictJSON, headers [5]string) *dict {
 		statusFmt:                     dj.StatusFmt,
 		priorityFmt:                   dj.PriorityFmt,
 		projectFmt:                    dj.ProjectFmt,
+		toolFmt:                       dj.ToolFmt,
 		createdFmt:                    dj.CreatedFmt,
 		detailsStub:                   dj.DetailsStub,
 		detailsFormat:                 dj.DetailsFormat,
