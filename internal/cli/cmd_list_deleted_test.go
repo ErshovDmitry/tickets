@@ -167,13 +167,13 @@ func TestListDeleted_FiltersAND(t *testing.T) {
 }
 
 // TestListDeleted_ParseWarningNonFatal pins archive parity for a broken
-// file inside deleted/: the warning lands on stderr, the exit stays 0 and
+// ticket name inside deleted/: the warning lands on stderr, the exit stays 0 and
 // the parseable ticket still lists.
 func TestListDeleted_ParseWarningNonFatal(t *testing.T) {
 	dir := resolvedTempDir(t)
 	deleteTicketByPath(t, dir, "ru", newTicketPath(t, dir, "ru", "good ticket"))
 	deletedDir := filepath.Join(dir, "deleted")
-	if err := os.WriteFile(filepath.Join(deletedDir, "garbage.md"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(deletedDir, "T-12-open.md"), []byte("x"), 0o644); err != nil {
 		t.Fatalf("write garbage: %v", err)
 	}
 	so, se, code := runDeleteCLI(t, dir, "ru", "list", "deleted")
@@ -183,8 +183,8 @@ func TestListDeleted_ParseWarningNonFatal(t *testing.T) {
 	if !strings.Contains(so, "T-0001") {
 		t.Errorf("stdout = %q, want the parseable ticket", so)
 	}
-	if !strings.Contains(se, "garbage.md") {
-		t.Errorf("stderr = %q, want a parse warning naming garbage.md", se)
+	if !strings.Contains(se, "T-12-open.md") {
+		t.Errorf("stderr = %q, want a parse warning naming T-12-open.md", se)
 	}
 }
 
