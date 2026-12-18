@@ -19,7 +19,7 @@ import (
 // byte-identical to the TICKET_LOG run and no warn record reaches stderr.
 func TestWarnLoggingOff(t *testing.T) {
 	dir := verboseFixture(t, "")
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{"TICKETS_DIR": dir}
@@ -62,7 +62,7 @@ func TestWarnPrivacy(t *testing.T) {
 			t.Fatalf("ticket body does not carry %q: %q", sentinel, body)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// wantCleanLog reads the accumulated log file and fails on any leak in it.
@@ -96,7 +96,7 @@ func TestWarnPrivacy(t *testing.T) {
 func TestWarnSilentSites(t *testing.T) {
 	t.Run("show scanMax", func(t *testing.T) {
 		dir := verboseFixture(t, "")
-		if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		code, _, errb, logText := runWithLog(t, []string{"show", "99"}, map[string]string{"TICKETS_DIR": dir})
@@ -112,7 +112,7 @@ func TestWarnSilentSites(t *testing.T) {
 		// ErrCollision needs a racing creator, so the silent producer is probed
 		// at its own boundary with the same store/logger wiring the command has.
 		dir := verboseFixture(t, "")
-		if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		logPath := filepath.Join(t.TempDir(), "ticket.log")
@@ -132,7 +132,7 @@ func TestWarnSilentSites(t *testing.T) {
 	})
 	t.Run("single-ticket archive", func(t *testing.T) {
 		dir := verboseFixture(t, "done")
-		if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		code, out, errb, logText := runWithLog(t, []string{"archive", "1"}, map[string]string{"TICKETS_DIR": dir})

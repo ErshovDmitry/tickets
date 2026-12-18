@@ -48,11 +48,11 @@ func TestArchiveClosed_ScanDirError(t *testing.T) {
 }
 
 // TestArchiveClosed_WarningsArchiveValidTickets pins the warning
-// contract: a stray non-.md file surfaces as *ScanWarningsError payload,
+// contract: a broken ticket name surfaces as *ScanWarningsError payload,
 // while the valid done ticket still archives.
 func TestArchiveClosed_WarningsArchiveValidTickets(t *testing.T) {
 	s, dir := makeDone(t)
-	stray := "README"
+	stray := "T-12-open.md"
 	if err := os.WriteFile(filepath.Join(dir, stray), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestArchiveClosed_WarningsOnlyNoClosed(t *testing.T) {
 	if _, err := s.Create(fakeTicket(0)); err != nil { // T-0001-open.md
 		t.Fatal(err)
 	}
-	stray := "NOTES.TXT"
+	stray := "T-12-open.md"
 	if err := os.WriteFile(filepath.Join(dir, stray), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestArchiveClosed_MidRunAmbiguityKeepsWarnings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stray := "README"
+	stray := "T-12-open.md"
 	if err := os.WriteFile(filepath.Join(dir, stray), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}

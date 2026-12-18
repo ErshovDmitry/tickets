@@ -134,10 +134,10 @@ func dupJournalFixture(t *testing.T) (string, string) {
 // before the human "ticket: …" line, with the store-assigned reason.
 func TestWarnList(t *testing.T) {
 	dir := verboseFixture(t, "")
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	reason := listReasons(t, dir, false)["stray.txt"]
+	reason := listReasons(t, dir, false)["T-12-open.md"]
 	code, out, errb, logText := runWithLog(t, []string{"list"}, map[string]string{"TICKETS_DIR": dir})
 	if code != 0 {
 		t.Fatalf("list = %d, want 0; stderr %q", code, errb)
@@ -145,10 +145,10 @@ func TestWarnList(t *testing.T) {
 	if !strings.Contains(out, "T-0001") {
 		t.Errorf("stdout = %q, want the open ticket", out)
 	}
-	if !strings.Contains(errb, "ticket: stray.txt: ") {
+	if !strings.Contains(errb, "ticket: T-12-open.md: ") {
 		t.Errorf("human warning missing from stderr: %q", errb)
 	}
-	wantWarnRecords(t, logText, warnLine("stray.txt", reason))
+	wantWarnRecords(t, logText, warnLine("T-12-open.md", reason))
 }
 
 // TestWarnListArchive pins the `list archive` site: the same structured record
@@ -158,10 +158,10 @@ func TestWarnListArchive(t *testing.T) {
 	if code, _, stderr := runCLI(t, []string{"archive", "1"}, map[string]string{"TICKETS_DIR": dir}); code != 0 {
 		t.Fatalf("fixture archive 1 = %d, want 0; stderr %q", code, stderr)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "archive", "README.md"), []byte("notes"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "archive", "T-12-open.md"), []byte("notes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	reason := listReasons(t, dir, true)["README.md"]
+	reason := listReasons(t, dir, true)["T-12-open.md"]
 	code, out, errb, logText := runWithLog(t, []string{"list", "archive"}, map[string]string{"TICKETS_DIR": dir})
 	if code != 0 {
 		t.Fatalf("list archive = %d, want 0; stderr %q", code, errb)
@@ -169,28 +169,28 @@ func TestWarnListArchive(t *testing.T) {
 	if !strings.Contains(out, "T-0001") {
 		t.Errorf("stdout = %q, want the archived ticket", out)
 	}
-	if !strings.Contains(errb, "ticket: README.md: ") {
+	if !strings.Contains(errb, "ticket: T-12-open.md: ") {
 		t.Errorf("human warning missing from stderr: %q", errb)
 	}
-	wantWarnRecords(t, logText, warnLine("README.md", reason))
+	wantWarnRecords(t, logText, warnLine("T-12-open.md", reason))
 }
 
 // TestWarnNew pins both discovery sites of `new` in one run and their order:
 // the main List warnings, then the ListArchive warnings.
 func TestWarnNew(t *testing.T) {
 	dir := verboseFixture(t, "")
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	archiveDir := filepath.Join(dir, "archive")
 	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(archiveDir, "README.md"), []byte("notes"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(archiveDir, "T-12-open.md"), []byte("notes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mainReason := listReasons(t, dir, false)["stray.txt"]
-	archiveReason := listReasons(t, dir, true)["README.md"]
+	mainReason := listReasons(t, dir, false)["T-12-open.md"]
+	archiveReason := listReasons(t, dir, true)["T-12-open.md"]
 	code, out, errb, logText := runWithLog(t, []string{"new", "второй"}, map[string]string{"TICKETS_DIR": dir})
 	if code != 0 {
 		t.Fatalf("new = %d, want 0; stderr %q", code, errb)
@@ -199,8 +199,8 @@ func TestWarnNew(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", out, want)
 	}
 	wantWarnRecords(t, logText,
-		warnLine("stray.txt", mainReason),
-		warnLine("README.md", archiveReason))
+		warnLine("T-12-open.md", mainReason),
+		warnLine("T-12-open.md", archiveReason))
 }
 
 // TestWarnSet pins the set site: the mutation-path journal-dup notice is
@@ -224,10 +224,10 @@ func TestWarnSet(t *testing.T) {
 // by the archive error is logged before the moved paths and the human report.
 func TestWarnArchiveAll(t *testing.T) {
 	dir := verboseFixture(t, "done")
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	reason := listReasons(t, dir, false)["stray.txt"]
+	reason := listReasons(t, dir, false)["T-12-open.md"]
 	code, out, errb, logText := runWithLog(t, []string{"archive"}, map[string]string{"TICKETS_DIR": dir})
 	if code != 1 {
 		t.Fatalf("archive = %d, want 1; stderr %q", code, errb)
@@ -238,7 +238,7 @@ func TestWarnArchiveAll(t *testing.T) {
 	if !strings.Contains(errb, "ticket: store: scan warnings:") {
 		t.Errorf("human scan warning missing from stderr: %q", errb)
 	}
-	wantWarnRecords(t, logText, warnLine("stray.txt", reason))
+	wantWarnRecords(t, logText, warnLine("T-12-open.md", reason))
 }
 
 // TestWarnArchiveMidRun pins the joined report: the T-0157 skip warning for
@@ -261,10 +261,10 @@ func TestWarnArchiveMidRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(archiveDir, "T-0002-done.md"), []byte("FOREIGN"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	reason := listReasons(t, dir, false)["stray.txt"]
+	reason := listReasons(t, dir, false)["T-12-open.md"]
 	code, out, errb, logText := runWithLog(t, []string{"archive"}, env)
 	if code != 2 {
 		t.Fatalf("archive = %d, want 2 (ambiguity wins over the scan warning); stderr %q", code, errb)
@@ -279,26 +279,26 @@ func TestWarnArchiveMidRun(t *testing.T) {
 			t.Errorf("stderr %q missing %q", errb, want)
 		}
 	}
-	wantWarnRecords(t, logText, warnLine("stray.txt", reason))
+	wantWarnRecords(t, logText, warnLine("T-12-open.md", reason))
 }
 
 // TestWarnVerboseStderrRoute pins the stderr destination: with --verbose the
 // record precedes the human line and appears exactly once.
 func TestWarnVerboseStderrRoute(t *testing.T) {
 	dir := verboseFixture(t, "")
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	reason := listReasons(t, dir, false)["stray.txt"]
+	reason := listReasons(t, dir, false)["T-12-open.md"]
 	code, _, errb := runCLI(t, []string{"--verbose", "list"}, map[string]string{"TICKETS_DIR": dir})
 	if code != 0 {
 		t.Fatalf("--verbose list = %d, want 0", code)
 	}
-	want := warnLine("stray.txt", reason)
+	want := warnLine("T-12-open.md", reason)
 	if n := strings.Count(errb, want); n != 1 {
 		t.Fatalf("stderr holds %d warn records, want 1: %q", n, errb)
 	}
-	if strings.Index(errb, want) > strings.Index(errb, "ticket: stray.txt: ") {
+	if strings.Index(errb, want) > strings.Index(errb, "ticket: T-12-open.md: ") {
 		t.Errorf("the record must precede the human line: %q", errb)
 	}
 }
