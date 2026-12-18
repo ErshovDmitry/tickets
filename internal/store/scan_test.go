@@ -87,32 +87,25 @@ func TestScan_BadFilenameProducesWarning(t *testing.T) {
 	if len(entries) != 1 || entries[0].Number != 1 {
 		t.Fatalf("expected only T-0001-open.md as entry; got %+v", entries)
 	}
-	// Exactly four files here are bad: two with malformed ticket names
-	// and two non-md files; each must produce exactly one warning.
-	if len(warns) != 4 {
-		t.Fatalf("expected warnings for the 4 bad files, got %d: %+v", len(warns), warns)
+	// Exactly two files here are bad: both with malformed ticket names;
+	// the non-md and the foreign .md file are skipped silently.
+	if len(warns) != 2 {
+		t.Fatalf("expected warnings for the 2 bad ticket names, got %d: %+v", len(warns), warns)
 	}
 	names := make(map[string]bool)
 	for _, w := range warns {
 		names[w.Name] = true
 	}
-	for _, expect := range []string{"T-0002-OPEN.md", "T-NOTNUM-open.md", "T-0001-open.txt"} {
+	for _, expect := range []string{"T-0002-OPEN.md", "T-NOTNUM-open.md"} {
 		if !names[expect] {
 			t.Errorf("expected warning for %s; got %+v", expect, warns)
 		}
 	}
-	// README.md gets the errBadExtension warning, not nil.
-	if !names["README.md"] {
-		t.Errorf("expected warning for README.md; got %+v", warns)
-	}
 	// Every bad file also carries its reason: a malformed ticket name is
-	// bad-name (assigned at the producer, never derived), a non-md file
-	// is bad-extension.
+	// bad-name (assigned at the producer, never derived).
 	wantReason := map[string]string{
 		"T-0002-OPEN.md":   reasonBadName,
 		"T-NOTNUM-open.md": reasonBadName,
-		"T-0001-open.txt":  reasonBadExtension,
-		"README.md":        reasonBadName, // .md, but not a ticket name
 	}
 	for _, w := range warns {
 		if w.Reason != wantReason[w.Name] {
@@ -137,6 +130,49 @@ func TestScan_NotRegularFileWarningReason(t *testing.T) {
 	}
 	if len(warns) != 1 || warns[0].Reason != reasonNotRegularFile {
 		t.Fatalf("warns = %+v, want one %q warning", warns, reasonNotRegularFile)
+	}
+}
+
+func TestScan_MDOnlyFilter(t *testing.T) {
+	s, dir := newStore(t)
+	makeFile(t, dir, "T-0001-open.md", "body")
+	makeFile(t, dir, "README.md", "foreign")
+	makeFile(t, dir, "notes.txt", "foreign")
+	makeFile(t, dir, "CHANGELOG.md", "foreign")
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	makeFile(t, dir, ".hidden", "x")
+	makeFile(t, dir, ".lock", "")
+	makeFile(t, dir, "T-0001-open.md.tmp", "partial")
+	entries, warns, err := s.scan()
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name != "T-0001-open.md" {
+		t.Fatalf("entries = %+v, want only T-0001-open.md", entries)
+	}
+	if len(warns) != 0 {
+		t.Errorf("foreign entries must not warn; got %+v", warns)
+	}
+}
+
+func TestScan_NonRegularBeforeBadName(t *testing.T) {
+	s, dir := newStore(t)
+	outside := t.TempDir()
+	target := filepath.Join(outside, "outside.md")
+	makeFile(t, outside, "outside.md", "outside body")
+	for _, name := range []string{"T-12-open.md", "notes.md"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Skipf("symlinks unavailable on this platform: %v", err)
+		}
+	}
+	_, warns, err := s.scan()
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if len(warns) != 1 || warns[0].Name != "T-12-open.md" || warns[0].Reason != reasonNotRegularFile {
+		t.Fatalf("warns = %+v, want one %q warning for T-12-open.md", warns, reasonNotRegularFile)
 	}
 }
 

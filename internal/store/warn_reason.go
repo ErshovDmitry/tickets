@@ -13,7 +13,6 @@ const (
 	reasonIOError        = "io-error"
 	reasonH1Mismatch     = "h1-mismatch"
 	reasonNotRegularFile = "not-regular-file"
-	reasonBadExtension   = "bad-extension"
 	reasonBadName        = "bad-name"
 	reasonFileSwapped    = "file-swapped"
 	reasonEmptyFile      = "empty-file"
@@ -50,8 +49,6 @@ func reasonOf(err error) string {
 		return reasonEmptyFile
 	case errors.Is(err, errNotRegularFile):
 		return reasonNotRegularFile
-	case errors.Is(err, errBadExtension):
-		return reasonBadExtension
 	}
 	if _, ok := errors.AsType[*h1MismatchError](err); ok {
 		return reasonH1Mismatch
