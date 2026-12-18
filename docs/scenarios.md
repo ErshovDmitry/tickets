@@ -2,7 +2,7 @@
 
 Practical setups: wiring `ticket` into an AI agent's workflow, working across projects, archiving, deleting, and handling secrets.
 
-Every `bash` block below runs as written: it creates the state it needs and writes only inside `$SANDBOX`. Export the sandbox first — `SANDBOX=/tmp/ticket-demo`, plus `HOME="$SANDBOX/home"` and `XDG_CONFIG_HOME="$HOME/.config"`, so the project registry (`ticket.json`) stays inside it too — and `TICKET_LANG=en` for the English output quoted here.
+Every `bash` block below runs as written: it creates the state it needs and writes only inside `$SANDBOX`. Export the sandbox first — `SANDBOX=/tmp/ticket-demo`, plus `HOME="$SANDBOX/home"` and `XDG_CONFIG_HOME="$HOME/.config"`, so the project registry (`ticket.json`) stays inside it too — and `TICKET_LANG=en` for the English output the commands produce. This holds on the Linux XDG layout only, where `~/.config/ticket/tickets` is the general store (`os.UserConfigDir()/ticket/tickets`); the automated test runs the blocks on Linux only, and on macOS and Windows the sandbox and the general-store block must be adapted first.
 
 ## Agent integration
 
