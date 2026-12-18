@@ -53,6 +53,16 @@ go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # install staticcheck (sa
 "$(go env GOPATH)/bin/staticcheck" ./...   # must be clean, no exclusions — same as CI job Lint; call it by absolute path for the same reason as gosec above
 ```
 
+## Race detector
+
+`go test -race ./...` runs the whole suite under the Go race detector. It needs cgo (`CGO_ENABLED=1` and a C compiler) and is several times slower than a plain `go test ./...`:
+
+```bash
+go test -race ./...
+```
+
+CI runs it as a separate job `Race` (`.github/workflows/ci.yml`, `ubuntu-latest`, build cache disabled) so the instrumented run never slows the three build legs. A red `Race` job is a real data race: read the `WARNING: DATA RACE` report in the step log, reproduce it locally with the command above and fix the code — rerunning the job only repeats the same race.
+
 ## Agent worktrees
 
 Agent worktrees live outside `$TMPDIR` and outside the repository tree; on the dev machine the convention is `/nob/dmitry/.wt/<ticket>` (lowercase ticket id, e.g. `/nob/dmitry/.wt/t0200`), created from the repository root:
