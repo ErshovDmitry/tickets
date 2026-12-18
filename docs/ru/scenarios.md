@@ -2,6 +2,8 @@
 
 Типовые сценарии работы с `ticket`: интеграция с ИИ-агентами, кросс-проектные тикеты, архив, удаление, секреты и скилл для агентов. Команды и формат файла тикета — в [usage.md](usage.md), переменные окружения — в [configuration.md](configuration.md).
 
+Каждый блок `bash` ниже исполняется как есть: он сам создаёт нужное состояние и пишет только внутрь `$SANDBOX`. Сначала экспортируйте песочницу — `SANDBOX=/tmp/ticket-demo`, плюс `HOME="$SANDBOX/home"` и `XDG_CONFIG_HOME="$HOME/.config"`, чтобы реестр проектов (`ticket.json`) тоже остался внутри неё — и `TICKET_LANG=en` для английского вывода, который здесь показан.
+
 ## Интеграция с агентами
 
 Вставьте блок ниже в `AGENTS.md` проекта, использующего `tickets/` (если файла нет в корне проекта — создайте; пути относительные — от корня проекта; бинарник сам найдёт каталог тикетов независимо от текущей директории):
@@ -20,15 +22,16 @@
 
 ## Кросс-проект
 
-По умолчанию проект тикета — basename родительского каталога `tickets/`. Флаг `-P` переопределяет проект на один вызов:
+По умолчанию проект тикета — basename родительского каталога `tickets/`. Флаг `-P` переопределяет проект на один вызов; предупреждение в stderr печатается, если имя проекта встречается впервые — защита от опечатки. Список фильтруется по проекту (точное совпадение, регистр важен):
 
 ```bash
-ticket new "Чужой проект" -P otherproj
-```
+ticket -C "$SANDBOX/alpha/tickets" init
+cd "$SANDBOX/alpha"
 
-Предупреждение в stderr печатается, если имя проекта встречается впервые — защита от опечатки. Список фильтруется по проекту (точное совпадение, регистр важен):
+# создаём тикет, приписанный другому проекту
+ticket new "Cross-project entry" -P otherproj
 
-```bash
+# фильтруем список по проекту (точное совпадение, регистр важен)
 ticket list all -P otherproj
 ```
 
@@ -41,8 +44,8 @@ ticket list all -P otherproj
 ```bash
 # регистрируем проекты, один раз — реестр пишет сам CLI
 # (путь — абсолютный путь именно к каталогу тикетов, не к корню проекта)
-ticket projects add alpha /home/user/work/alpha/tickets
-ticket projects add beta /home/user/work/beta/tickets
+ticket projects add alpha "$SANDBOX/alpha/tickets"
+ticket projects add beta "$SANDBOX/beta/tickets"
 
 # создаём общий стор, один раз — явно, никогда автоматически
 ticket -C ~/.config/ticket/tickets init
@@ -51,6 +54,17 @@ ticket -C ~/.config/ticket/tickets init
 Дальше — из ЛЮБОЙ текущей директории:
 
 ```bash
+# та же настройка ещё раз, чтобы блок исполнялся сам по себе
+ticket -C "$SANDBOX/alpha/tickets" init
+ticket -C "$SANDBOX/beta/tickets" init
+ticket -C ~/.config/ticket/tickets init
+ticket projects add alpha "$SANDBOX/alpha/tickets"
+ticket projects add beta "$SANDBOX/beta/tickets"
+cd "$SANDBOX/beta"
+for n in 1 2 3 4 5 6 7; do ticket new "beta ticket $n"; done
+ticket -C ~/.config/ticket/tickets new "general note"
+cd "$SANDBOX"
+
 ticket projects                 # инвентарь: general первой, затем порядок реестра
 ticket stores                   # какой стор резолвится из текущей директории и каким тиром
 ticket list --all-projects      # general + все проекты, колонка STORE, номера не дедуплицируются
@@ -68,12 +82,28 @@ ticket show 7 --project beta    # прочитать тикет из стора 
 
 Закрытые тикеты (`done`/`closed`) не удаляются — `ticket archive` переносит их в `tickets/archive/`: без номера — все закрытые, с номером — один указанный (`ticket archive 7`). Архивные тикеты не теряются: `ticket list archive` смотрит архив; `show` и `set` работают и с архивом, а перевод архивного тикета в `open`/`wip` возвращает его из архива в работу.
 
+```bash
+ticket -C "$SANDBOX/proj/tickets" init
+cd "$SANDBOX/proj"
+for n in 1 2 3 4 5 6 7; do ticket new "ticket $n"; done
+ticket set 6 done "fixed"
+ticket archive         # переносим все закрытые (done/closed) в tickets/archive/
+ticket set 7 done "fixed"
+ticket archive 7       # переносим один указанный тикет
+ticket list archive    # список архива
+ticket show 7          # show работает и с архивными тикетами
+ticket set 7 wip "reopened"   # возвращает тикет из архива в работу
+```
+
 ## Длинные комментарии из файла или stdin
 
 Смену статуса с длинным комментарием можно сделать, взяв комментарий из файла или из stdin, а не из командной строки:
 
 ```bash
-printf 'текст комментария' > comment.md   # printf без лишних байтов; echo тоже работает, но один хвостовой LF/CRLF будет срезан
+ticket -C "$SANDBOX/proj/tickets" init
+cd "$SANDBOX/proj"
+for n in 1 2 3 4 5 6 7; do ticket new "ticket $n"; done
+printf 'the comment text' > comment.md   # printf без лишних байтов; echo тоже работает, но один хвостовой LF/CRLF будет срезан
 ticket set 7 wip @comment.md              # комментарий — содержимое comment.md
 ticket set 7 done @comment.md             # то же для закрытия тикета
 cat comment.md | ticket set 7 wip -       # комментарий — stdin
@@ -93,12 +123,18 @@ cat comment.md | ticket set 7 wip -       # комментарий — stdin
 Тикет, с которым больше не работают, мягко удаляется: файл переезжает в `tickets/deleted/T-NNNN-deleted.md`, сохраняет номер, тело, метаданные и журнал и становится терминальным.
 
 ```bash
+ticket -C "$SANDBOX/proj/tickets" init
+cd "$SANDBOX/proj"
+for n in 1 2 3 4 5 6 7; do ticket new "ticket $n"; done
+ticket set 6 wip "in progress"
 ticket delete 7 --yes           # основной каталог, open: --force не нужен
-ticket delete 7                 # без --yes печатает путь кандидата и спрашивает yes/no
-ticket delete 7 --yes --force   # wip/done/closed или архивный тикет
+ticket delete 6 --yes --force   # wip/done/closed или архивный тикет
 ticket list deleted             # единственный список, который показывает удалённые
 ticket show 7                   # show ищет в tickets/, tickets/archive/ и tickets/deleted/
+ticket delete 5                 # без --yes печатает путь кандидата и спрашивает yes/no
 ```
+
+Последней строке ответить некому: без `--yes` и без терминала команда отказывает (код 1) и ничего не меняет.
 
 Что важно знать:
 

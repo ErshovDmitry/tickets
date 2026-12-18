@@ -2,6 +2,8 @@
 
 Practical setups: wiring `ticket` into an AI agent's workflow, working across projects, archiving, deleting, and handling secrets.
 
+Every `bash` block below runs as written: it creates the state it needs and writes only inside `$SANDBOX`. Export the sandbox first — `SANDBOX=/tmp/ticket-demo`, plus `HOME="$SANDBOX/home"` and `XDG_CONFIG_HOME="$HOME/.config"`, so the project registry (`ticket.json`) stays inside it too — and `TICKET_LANG=en` for the English output quoted here.
+
 ## Agent integration
 
 Paste the block below into the `AGENTS.md` of the project that uses `tickets/` (create the file in the project root if it does not exist; paths are relative to the project root; the binary finds the tickets directory regardless of the current directory):
@@ -23,11 +25,14 @@ Paste the block below into the `AGENTS.md` of the project that uses `tickets/` (
 Every ticket records a project name. By default it is the basename of the `tickets/` parent directory; `-P <project>` overrides it.
 
 ```bash
+ticket -C "$SANDBOX/alpha/tickets" init
+cd "$SANDBOX/alpha"
+
 # create a ticket attributed to another project
 ticket new "Cross-project entry" -P otherproj
 
 # filter a listing by project (exact match, case-sensitive)
-ticket list all -P otherproj [--type BUG|OPS|TD|ENH] [--priority low|normal|high]
+ticket list all -P otherproj
 ```
 
 Behaviour worth knowing:
@@ -44,8 +49,8 @@ The registry (`ticket.json`) and the built-in general store are described in [in
 ```bash
 # register the projects, once — the CLI writes the registry itself
 # (the path is the absolute path to the tickets directory itself, not the project root)
-ticket projects add alpha /home/user/work/alpha/tickets
-ticket projects add beta /home/user/work/beta/tickets
+ticket projects add alpha "$SANDBOX/alpha/tickets"
+ticket projects add beta "$SANDBOX/beta/tickets"
 
 # create the general store, once — explicit, never automatic
 ticket -C ~/.config/ticket/tickets init
@@ -54,6 +59,17 @@ ticket -C ~/.config/ticket/tickets init
 From then on, from ANY current directory:
 
 ```bash
+# the same setup again, so this block runs on its own
+ticket -C "$SANDBOX/alpha/tickets" init
+ticket -C "$SANDBOX/beta/tickets" init
+ticket -C ~/.config/ticket/tickets init
+ticket projects add alpha "$SANDBOX/alpha/tickets"
+ticket projects add beta "$SANDBOX/beta/tickets"
+cd "$SANDBOX/beta"
+for n in 1 2 3 4 5 6 7; do ticket new "beta ticket $n"; done
+ticket -C ~/.config/ticket/tickets new "general note"
+cd "$SANDBOX"
+
 ticket projects                 # inventory: general first, then the registry order
 ticket stores                   # which store the current directory resolves to, and why (tier)
 ticket list --all-projects      # general + every project, STORE column, numbers not deduplicated
@@ -72,9 +88,14 @@ Working rules:
 Closed tickets pile up; move them out of the active listing without losing anything.
 
 ```bash
+ticket -C "$SANDBOX/proj/tickets" init
+cd "$SANDBOX/proj"
+for n in 1 2 3 4 5 6 7; do ticket new "ticket $n"; done
+ticket set 6 done "fixed"
 ticket archive         # move all closed (done/closed) into tickets/archive/
+ticket set 7 done "fixed"
 ticket archive 7       # move one specific ticket
-ticket list archive [--type BUG|OPS|TD|ENH] [--priority low|normal|high]   # list the archive
+ticket list archive    # list the archive
 ticket show 7          # show works for archived tickets too
 ticket set 7 wip "reopened"   # restores the ticket from the archive into work
 ```
@@ -86,6 +107,9 @@ Archived tickets stay first-class: `show` searches the archive, `set` works on t
 A status change with a long comment can take the comment from a file or from stdin instead of the command line:
 
 ```bash
+ticket -C "$SANDBOX/proj/tickets" init
+cd "$SANDBOX/proj"
+for n in 1 2 3 4 5 6 7; do ticket new "ticket $n"; done
 printf 'the comment text' > comment.md   # create the comment file
 ticket set 7 wip @comment.md              # the comment is the content of comment.md
 ticket set 7 done @comment.md             # the same for the closing transition
@@ -106,12 +130,18 @@ Behaviour worth knowing:
 A ticket that must not be worked on any more is soft-deleted: the file moves into `tickets/deleted/T-NNNN-deleted.md`, keeps its number, body, metadata and journal, and becomes terminal.
 
 ```bash
+ticket -C "$SANDBOX/proj/tickets" init
+cd "$SANDBOX/proj"
+for n in 1 2 3 4 5 6 7; do ticket new "ticket $n"; done
+ticket set 6 wip "in progress"
 ticket delete 7 --yes           # main directory, open: no --force needed
-ticket delete 7                 # without --yes it prints the candidate path and asks yes/no
-ticket delete 7 --yes --force   # wip/done/closed, or an archived ticket
+ticket delete 6 --yes --force   # wip/done/closed, or an archived ticket
 ticket list deleted             # the only listing that shows deleted tickets
 ticket show 7                   # show searches tickets/, tickets/archive/ and tickets/deleted/
+ticket delete 5                 # without --yes it prints the candidate path and asks yes/no
 ```
+
+The last line has nobody to answer: without `--yes` and without a terminal the command refuses (exit 1) and changes nothing.
 
 Behaviour worth knowing:
 
