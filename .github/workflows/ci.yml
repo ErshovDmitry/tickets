@@ -270,3 +270,29 @@ jobs:
               "Triage and baseline review: docs/ci-triage.md"
             exit 1
           fi
+
+  # WHY: the instrumented run is slow, so it does not ride the build legs.
+  race:
+    name: Race
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # WHY: a plain go test ./... needs a fraction of this budget.
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # WHY: zizmor artipacked — no git credentials needed after checkout.
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          # WHY: go.mod owns the Go version; a floating literal would drift.
+          go-version-file: go.mod
+          # WHY: no cache write — a new cache-poisoning finding breaks the zizmor baseline.
+          cache: false
+
+      - name: Test with race detector
+        run: go test -race ./...
