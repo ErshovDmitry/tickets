@@ -65,7 +65,7 @@ CI runs it as a separate job `Race` (`.github/workflows/ci.yml`, `ubuntu-latest`
 
 ## Fuzzing parsers
 
-Every parser ships a fuzz target: `FuzzParseFilename`, `FuzzParseSectionName` and `FuzzParseHeader` in `internal/domain`, `FuzzParseVersion` in `internal/releasecheck`. A new or changed parser gets its target in the same change.
+Each parser listed below ships a fuzz target; a new or changed parser gets its target in the same change: `FuzzParseFilename`, `FuzzParseSectionName` and `FuzzParseHeader` in `internal/domain`, `FuzzParseVersion` in `internal/releasecheck`.
 
 A plain `go test ./...` runs only the seed corpus plus every entry under `testdata/fuzz/<FuzzName>/` — milliseconds, and it does NOT explore new inputs. Exploration is a separate bounded run:
 

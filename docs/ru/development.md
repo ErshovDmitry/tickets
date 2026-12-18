@@ -65,7 +65,7 @@ go test -race ./...
 
 ## Фаззинг парсеров
 
-У каждого парсера есть фазз-цель: `FuzzParseFilename`, `FuzzParseSectionName` и `FuzzParseHeader` в `internal/domain`, `FuzzParseVersion` в `internal/releasecheck`. Новый или изменённый парсер получает цель в том же изменении.
+У каждого из перечисленных ниже парсеров есть фазз-цель; новый или изменённый парсер получает цель в том же изменении: `FuzzParseFilename`, `FuzzParseSectionName` и `FuzzParseHeader` в `internal/domain`, `FuzzParseVersion` в `internal/releasecheck`.
 
 Обычный `go test ./...` прогоняет только seed-корпус и всё, что лежит в `testdata/fuzz/<FuzzName>/` — это миллисекунды, новые входы он НЕ ищет. Поиск — отдельный ограниченный по времени прогон:
 

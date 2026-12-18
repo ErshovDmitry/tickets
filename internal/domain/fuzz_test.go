@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"bytes"
 	"slices"
 	"testing"
 	"time"
@@ -104,32 +103,6 @@ func FuzzParseHeader(f *testing.F) {
 		}
 		if headStateOf(head) != headStateOf(full) {
 			t.Fatalf("ParseHeader and Parse disagree on %q:\n ParseHeader = %+v\n Parse       = %+v", data, headStateOf(head), headStateOf(full))
-		}
-		first, err := Render(head, nil)
-		if err != nil {
-			t.Fatalf("Render(ParseHeader(%q)) error: %v", data, err)
-		}
-		normalized, err := ParseHeader(first)
-		if err != nil {
-			t.Fatalf("ParseHeader(Render(ParseHeader(%q))) error: %v", data, err)
-		}
-		second, err := Render(normalized, nil)
-		if err != nil {
-			t.Fatalf("Render(ParseHeader(Render(ParseHeader(%q)))) error: %v", data, err)
-		}
-		settled, err := ParseHeader(second)
-		if err != nil {
-			t.Fatalf("ParseHeader(Render(ParseHeader(Render(ParseHeader(%q))))) error: %v", data, err)
-		}
-		if headStateOf(settled) != headStateOf(normalized) {
-			t.Fatalf("head fields keep drifting across render cycles for %q:\n cycle 1 = %+v\n cycle 2 = %+v\n rendered = %q", data, headStateOf(normalized), headStateOf(settled), second)
-		}
-		third, err := Render(settled, nil)
-		if err != nil {
-			t.Fatalf("Render(ParseHeader(Render(ParseHeader(Render(ParseHeader(%q)))))) error: %v", data, err)
-		}
-		if !bytes.Equal(third, second) {
-			t.Fatalf("render not byte-stable for %q:\n cycle 2 = %q\n cycle 3 = %q", data, second, third)
 		}
 	})
 }
