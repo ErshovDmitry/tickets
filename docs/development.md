@@ -61,7 +61,7 @@ go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # install staticcheck (sa
 go test -race ./...
 ```
 
-CI runs it as a separate job `Race` (`.github/workflows/ci.yml`, `ubuntu-latest`, build cache disabled) so the instrumented run never slows the three build legs. A red `Race` job is a real data race: read the `WARNING: DATA RACE` report in the step log, reproduce it locally with the command above and fix the code — rerunning the job only repeats the same race.
+CI runs it as a separate job `Race` (`.github/workflows/ci.yml`, `ubuntu-latest`, build cache disabled) so the instrumented run never slows the three build legs. If the step log contains a `WARNING: DATA RACE` report, it is a real data race: reproduce it locally with the command above and fix the code — rerunning the job only repeats the same race. A red `Race` job without such a report is an ordinary test failure, a timeout or an infrastructure problem: triage it as described in `docs/ci-triage.md`.
 
 ## Agent worktrees
 
