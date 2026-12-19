@@ -32,6 +32,12 @@ var (
 // MaxTmpAttempts caps writeTmp's O_EXCL name-collision retries (§5).
 const MaxTmpAttempts = 5
 
+// tmpFilePerm is the mode of the .tmp written by writeTmp. It is
+// owner-only: the tmp carries the full ticket body before the commit, and
+// a killed writer leaves it behind — the probe file already uses 0600
+// (probe.go), so a leftover holds no more than its owner can read (T-0013).
+const tmpFilePerm = 0o600
+
 // scrubFile best-effort closes f (nil-safe) and removes path, joining the
 // cause with every cleanup error so a failed Create/writeTmp leaves no
 // partial file behind. Removing an already-absent file is not an error.
@@ -60,7 +66,7 @@ func (s *Store) writeTmp(n int, next domain.Status, body []byte, dir string) (st
 	for attempt := 0; attempt < MaxTmpAttempts; attempt++ {
 		tmpName := fmt.Sprintf(".T-%04d-%s.%d-%d.md.tmp", n, next, os.Getpid(), nanoNow())
 		tmpPath := filepath.Join(dir, tmpName)
-		tf, terr := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		tf, terr := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, tmpFilePerm)
 		if terr != nil {
 			if errors.Is(terr, fs.ErrExist) {
 				lastErr = terr
