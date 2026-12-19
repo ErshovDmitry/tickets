@@ -89,5 +89,5 @@ func deletedReason(err error) string {
 	return reasonOf(err)
 }
 
-// WHY: fail-closed probe verdict — a denied source and any failure of the probe itself share one reason assigned before the open (приёмка 34).
+// WHY: fail-closed probe verdict — a denied source and any failure of the probe itself share one reason assigned before the open (acceptance 34).
 var errNotReadable = &parseErr{msg: "not readable"}

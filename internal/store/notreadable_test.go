@@ -43,6 +43,8 @@ func deniedSourcesStore(t *testing.T) *Store {
 	}
 	makeFile(t, dir, "T-0001-open.md", notReadableBody(1))
 	makeFile(t, dir, "T-0002-open.md", "# T-0009 · BUG: wrong h1\n\n- Status (Статус): open\n")
+	// WHY: T-0007 sorts after the denied T-0002, so a scan that stopped at the denial would drop it.
+	makeFile(t, dir, "T-0007-open.md", notReadableBody(7))
 	makeFile(t, archiveDir, "T-0003-open.md", "")
 	makeFile(t, archiveDir, "T-0005-open.md", notReadableBody(5))
 	makeFile(t, deletedDir, "T-0004-open.md", notReadableBody(4))
@@ -59,12 +61,12 @@ func TestNotReadable_ReadPaths(t *testing.T) {
 	cases := []struct {
 		path string
 		list func() ([]domain.Ticket, []ParseWarning)
-		kept int
+		kept []int
 		deny string
 	}{
-		{"main", s.List, 1, "T-0002-open.md"},
-		{"archive", s.ListArchive, 5, "T-0003-open.md"},
-		{"deleted", s.ListDeleted, 6, "T-0004-open.md"},
+		{"main", s.List, []int{1, 7}, "T-0002-open.md"},
+		{"archive", s.ListArchive, []int{5}, "T-0003-open.md"},
+		{"deleted", s.ListDeleted, []int{6}, "T-0004-open.md"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
@@ -74,14 +76,16 @@ func TestNotReadable_ReadPaths(t *testing.T) {
 	}
 }
 
-func assertDeniedSource(t *testing.T, tickets []domain.Ticket, warns []ParseWarning, kept int, deny string) {
+func assertDeniedSource(t *testing.T, tickets []domain.Ticket, warns []ParseWarning, kept []int, deny string) {
 	t.Helper()
-	found := false
+	found := make(map[int]bool, len(tickets))
 	for _, tk := range tickets {
-		found = found || tk.Number == kept
+		found[tk.Number] = true
 	}
-	if !found {
-		t.Fatalf("tickets = %+v, want readable ticket %d", tickets, kept)
+	for _, n := range kept {
+		if !found[n] {
+			t.Fatalf("tickets = %+v, want readable ticket %d", tickets, n)
+		}
 	}
 	var got []ParseWarning
 	for _, w := range warns {
@@ -97,7 +101,7 @@ func assertDeniedSource(t *testing.T, tickets []domain.Ticket, warns []ParseWarn
 	}
 }
 
-// WHY: приёмка 34 — a probe failure that is not a permission denial must fail closed to the same reason.
+// WHY: acceptance 34 — a probe failure that is not a permission denial must fail closed to the same reason.
 func TestNotReadable_ProbeFailureFailClosed(t *testing.T) {
 	cases := []struct {
 		name string
