@@ -5,7 +5,9 @@ package cli_test
 // untouched — the write path aborts before the atomic replace.
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -195,5 +197,71 @@ func TestProjectsWriteRefusalsRU(t *testing.T) {
 				t.Errorf("stderr = %q, want %q", stderr, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestProjectsAddRefusesSymlinkedConfigDir pins T-0011 at the CLI boundary: a
+// symlink planted at os.UserConfigDir()/ticket used to redirect ticket.json
+// and its lock file into the link target and narrow that target's mode to
+// 0700. The write now refuses with exit 1 and the localized conflict line,
+// and the link target keeps both its content and its mode.
+func TestProjectsAddRefusesSymlinkedConfigDir(t *testing.T) {
+	root := regSandbox(t)
+	victim := filepath.Join(root, "victim")
+	if err := os.MkdirAll(victim, 0o777); err != nil {
+		t.Fatalf("create the link target: %v", err)
+	}
+	if err := os.Chmod(victim, 0o777); err != nil {
+		t.Fatalf("chmod the link target: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(victim, "keep.txt"), []byte("keep\n"), 0o600); err != nil {
+		t.Fatalf("write keep.txt: %v", err)
+	}
+	link := regTicketConfigDir(root)
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatalf("create the config parent: %v", err)
+	}
+	if err := os.Symlink(victim, link); err != nil {
+		t.Skipf("cannot create a symlink in this environment: %v", err)
+	}
+	for _, lang := range []struct {
+		code, want string
+	}{
+		{"en", "ticket: conflict: " + link},
+		{"ru", "ticket: Конфликт: " + link},
+	} {
+		code, stdout, stderr := runRegCLI(t, []string{
+			"projects", "add", "alpha", filepath.Join(root, "alpha"),
+		}, map[string]string{"TICKET_LANG": lang.code})
+		if code != 1 {
+			t.Fatalf("%s: code = %d, want 1 (stdout=%q stderr=%q)", lang.code, code, stdout, stderr)
+		}
+		if !strings.Contains(stderr, lang.want) {
+			t.Errorf("%s: stderr = %q, want %q", lang.code, stderr, lang.want)
+		}
+		if stdout != "" {
+			t.Errorf("%s: stdout = %q, want empty", lang.code, stdout)
+		}
+	}
+	entries, err := os.ReadDir(victim)
+	if err != nil {
+		t.Fatalf("read the link target: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "keep.txt" {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("link target holds %v, want only keep.txt", names)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Lstat(victim)
+	if err != nil {
+		t.Fatalf("lstat the link target: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o777 {
+		t.Errorf("link target mode = %o, want 777 (a refused write must not chmod it)", got)
 	}
 }
