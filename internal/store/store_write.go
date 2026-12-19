@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"ticket/internal/domain"
 )
@@ -15,34 +16,70 @@ import (
 // validateJournalInput enforces the T-0065 line-oriented journal invariant: a comment
 // or "who" value carrying CR or LF can split a journal line and inject a forged entry,
 // so all five journal-write sites (setStatusLocked, appendSameStatusLocked,
-// Store.Edit, archiveOneLocked, deleteOneLocked) reject such values up-front. The check is the same
-// strings.ContainsAny(..., "\r\n") the CLI uses (cmd_new.go:59, T-0044 precedent for
-// title) — no escape-and-roundtrip, no partial strip.
+// Store.Edit, archiveOneLocked, deleteOneLocked) reject such values up-front. T-0010
+// widens the same guard to every character `show` would replay raw into a terminal
+// (pentest N-1): the T-0075 C0/DEL contract of domain.ContainsCTL plus the C1 range
+// and malformed UTF-8, which ContainsCTL deliberately leaves out.
 //
 // Returns *ErrInvalidJournalInput{Field: "comment"|"who"} on the first violation, nil
 // on success. Empty values are allowed (same-status set uses an empty comment by
 // design).
 func validateJournalInput(comment, who string) error {
-	if strings.ContainsAny(comment, "\r\n") {
+	if JournalUnsafe(comment) {
 		return &ErrInvalidJournalInput{Field: "comment", Value: preview(comment)}
 	}
-	if strings.ContainsAny(who, "\r\n") {
+	if JournalUnsafe(who) {
 		return &ErrInvalidJournalInput{Field: "who", Value: preview(who)}
 	}
 	return nil
 }
 
-// preview returns the first 64 bytes of s with CR/LF replaced by visible escape
-// sequences so the error message stays a single printable line (and matches the store's
-// one-line error contract).
+// C1 control range (0x80–0x9F): ESC-prefixed sequences have a single-byte form
+// here (CSI is 0x9B), and domain.ContainsCTL stops at DEL by contract.
+const (
+	c1Min = 0x80
+	c1Max = 0x9F
+)
+
+// JournalUnsafe reports whether v cannot be written into a journal comment or author
+// field verbatim: a C0 control character or DEL (the domain.ContainsCTL contract), a
+// C1 control, or a byte sequence that is not valid UTF-8 (a raw 0x9B arrives here as
+// an invalid byte, not as a rune). The store's write paths and the CLI's pre-dispatch
+// TICKET_WHO check share this predicate, so the rule exists once (T-0010).
+func JournalUnsafe(v string) bool {
+	if domain.ContainsCTL(v) || !utf8.ValidString(v) {
+		return true
+	}
+	for _, r := range v {
+		if r >= c1Min && r <= c1Max {
+			return true
+		}
+	}
+	return false
+}
+
+// preview returns the first 64 bytes of s with every control character escaped to a
+// visible form, so the error message stays a single printable line and cannot replay
+// the sequence it reports (matching the store's one-line error contract).
 func preview(s string) string {
 	const max = 64
 	if len(s) > max {
 		s = s[:max] + "..."
 	}
-	s = strings.ReplaceAll(s, "\r", `\r`)
-	s = strings.ReplaceAll(s, "\n", `\n`)
-	return s
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r < 0x20 || r == 0x7F || (r >= c1Min && r <= c1Max):
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // SetStatus mutates ticket n to next, appending a journal entry. The filesystem

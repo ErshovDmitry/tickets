@@ -8,13 +8,15 @@ import (
 
 // ErrInvalidJournalInput is returned by SetStatus / appendSameStatusLocked
 // / archiveOneLocked when either the journal comment or the author ("who")
-// value contains a CR or LF. The journal is line-oriented (one entry per
-// "- <ts> — ..." line), so an embedded newline lets a caller inject a
-// forged journal line. T-0065.
+// value carries a character that cannot live in a one-line journal entry:
+// a CR or LF (which would forge an extra entry), any other C0 control or
+// DEL, a C1 control, or a malformed UTF-8 byte (which `show` would print
+// raw to the terminal). T-0065, widened by T-0010.
 //
 // Field names the offending input ("comment" or "who"); Value is the
-// first 64 bytes of the input, with newlines escaped to "\n" / "\r" so
-// the error message stays single-line and machine-parseable. The store
+// first 64 bytes of the input, with every control character escaped to a
+// visible form so the error message stays single-line, machine-parseable
+// and cannot replay the sequence it reports. The store
 // is the single source of truth: the CLI also pre-validates (defense in
 // depth, T-0065 D2) for a localized user-facing message, but the store
 // guard is what actually blocks the injection.
@@ -27,7 +29,7 @@ type ErrInvalidJournalInput struct {
 // internal error returns. The CLI translates this to a localized
 // message via the i18n layer (see internal/cli/cmd_set.go).
 func (e *ErrInvalidJournalInput) Error() string {
-	return fmt.Sprintf("store: journal %s must not contain a line break (got %q)", e.Field, e.Value)
+	return fmt.Sprintf("store: journal %s must not contain a line break or control characters (got %q)", e.Field, e.Value)
 }
 
 // ErrAmbiguousNumber: more than one ticket file carries the requested

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ticket/internal/cli"
+	"ticket/internal/domain"
 )
 
 // TestListEmptyFilterDefaultsActive pins the empty-filter contract:
@@ -183,7 +184,7 @@ func TestRunRejectsNewlineInWhoEN(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("Run(new, who=LF) = %d, want 1; stderr: %q", code, stderr.String())
 	}
-	if got, want := stderr.String(), "ticket: comment/who must not contain a line break\n"; got != want {
+	if got, want := stderr.String(), domain.ErrJournalNewline(domain.LangEN)+"\n"; got != want {
 		t.Errorf("EN stderr = %q, want %q", got, want)
 	}
 }
