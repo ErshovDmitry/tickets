@@ -95,6 +95,16 @@ type rawTemplates struct {
 	// mean "not captured" (empty or stub body) -> Render emits the public
 	// value / dict default.
 	Bodies map[sectionName]rawBody
+
+	// WHY: a parsed value with CR or LF cannot be written back, so its raw
+	// bytes are kept here and Render refuses the ticket even after the
+	// caller overwrites the field (T-0009).
+	HeadLossy []lossyHeadValue
+}
+
+type lossyHeadValue struct {
+	field string
+	value string
 }
 
 // metaSegments is one meta line as literal text around its value slots.
