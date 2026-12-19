@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -149,24 +148,11 @@ const (
 // this value to exercise the age rule.
 var tmpCreatorStateOf = tmpCreatorState
 
-// WHY: tmpCreatorState asks the OS whether pid still runs, and no single call
-// answers that on every platform. On unix os.FindProcess never fails and the
-// zero signal decides: kill(pid, 0) delivers nothing and answers ESRCH only
-// when the process is gone, which os maps to os.ErrProcessDone, while EPERM
-// (another user's process) means it exists. On Windows the probe splits:
-// os.FindProcess is the OpenProcess step and fails for a pid the platform
-// does not recognise (a free one), while the zero signal on the handle it
-// opened answers EWINDOWS instead of ErrProcessDone, so an existing process
-// reads as alive. Anything but ErrProcessDone is alive, never gone; an
-// unanswerable pid is left to the file's age.
+// WHY: no single stdlib call answers "does this pid still run" on every
+// platform: the zero signal answers EWINDOWS on Windows instead of
+// os.ErrProcessDone, so a finished process would read as alive. The probe
+// body therefore lives behind a build tag in tmpclean_unix.go and
+// tmpclean_windows.go, and every unanswerable pid is left to the file's age.
 func tmpCreatorState(pid int) creatorState {
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return creatorUnknown
-	}
-	defer func() { _ = p.Release() }()
-	if errors.Is(p.Signal(syscall.Signal(0)), os.ErrProcessDone) {
-		return creatorGone
-	}
-	return creatorAlive
+	return platformTmpCreatorState(pid)
 }
