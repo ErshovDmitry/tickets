@@ -13,13 +13,14 @@ import (
 	"testing"
 )
 
-// headCRCase is one no-loss round-trip input.
+// headCRCase is one no-loss round-trip input; a value carrying CR or LF
+// must be refused by Render.
 type headCRCase struct {
-	name        string
-	ticket      string
-	field       string
-	wantValue   string
-	wantRefusal bool
+	name           string
+	ticket         string
+	field          string
+	wantValue      string
+	overrideStatus bool
 }
 
 func withLine(old, replacement string) string {
@@ -32,45 +33,23 @@ const (
 	h1Line      = "# T-0001 · ENH: Реализовать Go-версию ticket по AGENTS_ARCHITECTURE.md"
 )
 
-// headCRCases: two CRs closing a meta value, a plain CRLF EOL, an H1
-// with three trailing CRs, a CR in the middle, one to five trailing CRs.
+// headCRCases covers the ticket input set: two CRs closing a meta value,
+// a plain CRLF EOL, an H1 with three trailing CRs, a CR in the middle of
+// a value, and values with one to five trailing CRs.
 func headCRCases() []headCRCase {
 	cases := []headCRCase{
-		{
-			name:        "meta value closed by two CR",
-			ticket:      withLine(statusLine, "- Status: \r\r"),
-			field:       "Status",
-			wantValue:   "\r",
-			wantRefusal: true,
-		},
-		{
-			name:      "meta value with CRLF EOL only",
-			ticket:    withLine(statusLine, "- Status: open\r"),
-			field:     "Status",
-			wantValue: "open",
-		},
-		{
-			name:        "H1 title closed by three CR",
-			ticket:      withLine(h1Line, "# T-0001 · ENH: \r\r\r"),
-			field:       "Title",
-			wantValue:   "\r\r",
-			wantRefusal: true,
-		},
-		{
-			name:        "CR inside a meta value",
-			ticket:      withLine(projectLine, "- Project (Проект): a\rb"),
-			field:       "Project",
-			wantValue:   "a\rb",
-			wantRefusal: true,
-		},
+		{name: "meta value closed by two CR", ticket: withLine(statusLine, "- Status: \r\r"), field: "Status", wantValue: "\r"},
+		{name: "meta value with CRLF EOL only", ticket: withLine(statusLine, "- Status: open\r"), field: "Status", wantValue: "open"},
+		{name: "H1 title closed by three CR", ticket: withLine(h1Line, "# T-0001 · ENH: \r\r\r"), field: "Title", wantValue: "\r\r"},
+		{name: "CR inside a meta value", ticket: withLine(projectLine, "- Project (Проект): a\rb"), field: "Project", wantValue: "a\rb"},
+		{name: "status CR overridden by the store", ticket: withLine(statusLine, "- Status: \r\r"), field: "Status", wantValue: "\r", overrideStatus: true},
 	}
 	for n := 1; n <= 5; n++ {
 		cases = append(cases, headCRCase{
-			name:        "meta value with " + strings.Repeat("CR", n) + " trailing",
-			ticket:      withLine(statusLine, "- Status: open"+strings.Repeat("\r", n)),
-			field:       "Status",
-			wantValue:   "open" + strings.Repeat("\r", n-1),
-			wantRefusal: n > 1,
+			name:      "meta value with " + strings.Repeat("CR", n) + " trailing",
+			ticket:    withLine(statusLine, "- Status: open"+strings.Repeat("\r", n)),
+			field:     "Status",
+			wantValue: "open" + strings.Repeat("\r", n-1),
 		})
 	}
 	return cases
@@ -104,12 +83,16 @@ func TestHeadCRRoundTripLosesNoBytes(t *testing.T) {
 			if value != tc.wantValue {
 				t.Fatalf("%s = %q, want %q (parser lost a byte)", tc.field, value, tc.wantValue)
 			}
+			wantRefusal := strings.ContainsAny(tc.wantValue, "\r\n")
+			if tc.overrideStatus {
+				tk.Status = StatusWip
+			}
 			var first []byte
 			for cycle := range 6 {
 				out, rerr := Render(tk, unknown)
 				if rerr != nil {
 					var refusal *UnrepresentableHeadValueError
-					if !errors.As(rerr, &refusal) || !tc.wantRefusal {
+					if !errors.As(rerr, &refusal) || !wantRefusal {
 						t.Fatalf("cycle %d: Render refused a representable value: %v", cycle, rerr)
 					}
 					if refusal.Field != tc.field || refusal.Number != 1 {
@@ -120,7 +103,7 @@ func TestHeadCRRoundTripLosesNoBytes(t *testing.T) {
 					}
 					return // fail closed: the file is never rewritten
 				}
-				if tc.wantRefusal {
+				if wantRefusal {
 					t.Fatalf("cycle %d: Render accepted an unrepresentable value", cycle)
 				}
 				if cycle == 0 {
@@ -140,25 +123,30 @@ func TestHeadCRRoundTripLosesNoBytes(t *testing.T) {
 	}
 }
 
-// TestRenderRefusesParsedLossyHeadAfterFieldOverride pins the fail-closed
-// rule for callers that replace the parsed field first (the store sets
-// Status from the file name, V16): Render refuses on what the file held.
-func TestRenderRefusesParsedLossyHeadAfterFieldOverride(t *testing.T) {
-	tk, unknown, err := Parse([]byte(withLine(statusLine, "- Status: \r\r")))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
+// TestUnrepresentableHeadValueErrorPreviewBounded pins the error-message
+// cap: the value is cut at 64 bytes and escaped so the store's one-line
+// error stays printable.
+func TestUnrepresentableHeadValueErrorPreviewBounded(t *testing.T) {
+	cases := []struct {
+		name    string
+		value   string
+		wantHas string
+		wantNo  string
+	}{
+		{"at the cap", strings.Repeat("x", 63) + "\r", strings.Repeat("x", 63) + `\r`, "..."},
+		{"above the cap", strings.Repeat("x", 64) + "\r", strings.Repeat("x", 64) + "...", strings.Repeat("x", 65)},
 	}
-	tk.Status = StatusWip
-	out, err := Render(tk, unknown)
-	var refusal *UnrepresentableHeadValueError
-	if !errors.As(err, &refusal) {
-		t.Fatalf("Render error = %v, want *UnrepresentableHeadValueError", err)
-	}
-	if refusal.Field != "Status" || refusal.Value != "\r" {
-		t.Errorf("refusal = {%q, %q}, want the parsed Status value", refusal.Field, refusal.Value)
-	}
-	if out != nil {
-		t.Errorf("Render returned %q bytes together with a refusal", out)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tk, unknown, err := Parse([]byte(withLine(statusLine, "- Status: "+tc.value+"\r")))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			_, err = Render(tk, unknown)
+			if err == nil || !strings.Contains(err.Error(), tc.wantHas) || strings.Contains(err.Error(), tc.wantNo) {
+				t.Fatalf("Render error = %v, want it to contain %q without %q", err, tc.wantHas, tc.wantNo)
+			}
+		})
 	}
 }
 

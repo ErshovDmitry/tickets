@@ -19,7 +19,7 @@ type UnrepresentableHeadValueError struct {
 
 func (e *UnrepresentableHeadValueError) Error() string {
 	return fmt.Sprintf(
-		"domain: ticket file T-%04d-*.md: field %s contains CR or LF (%q), which the file format cannot represent; refusing to rewrite",
+		"domain: ticket file T-%04d-*.md: field %s contains CR or LF (\"%s\"), which the file format cannot represent; refusing to rewrite",
 		e.Number, e.Field, escapeHeadValue(e.Value))
 }
 
