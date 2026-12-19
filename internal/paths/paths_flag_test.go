@@ -136,6 +136,20 @@ func TestResolveRejectsNonTicketsDir(t *testing.T) {
 		t.Fatalf("WriteFile(foo.tmp): %v", err)
 	}
 
+	mkdirTemp(t, filepath.Join(root, "archive-foreign", "archive"))
+	for dir, names := range map[string][]string{
+		filepath.Join(root, "lock-foreign"):    {".lock", "!foreign.txt", "notes.md"},
+		filepath.Join(root, "archive-foreign"): {"README.md"},
+		filepath.Join(root, "ticket-foreign"):  {"T-0001-open.md", "README.md"},
+	} {
+		mkdirTemp(t, dir)
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+				t.Fatalf("WriteFile(%s): %v", name, err)
+			}
+		}
+	}
+
 	oks := []struct {
 		name string
 		dir  string
@@ -146,6 +160,9 @@ func TestResolveRejectsNonTicketsDir(t *testing.T) {
 		{"dir with ticket file", withTicket},
 		{"dir with only write-probe file", probe},
 		{"dir with only .tmp file", tmpfile},
+		{"dir with .lock and foreign files", filepath.Join(root, "lock-foreign")},
+		{"dir with archive/ and foreign file", filepath.Join(root, "archive-foreign")},
+		{"dir with ticket file and foreign file", filepath.Join(root, "ticket-foreign")},
 	}
 	for _, tt := range oks {
 		t.Run(tt.name, func(t *testing.T) {

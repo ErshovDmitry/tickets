@@ -148,11 +148,16 @@ func resolveExplicit(value, source string) (string, error) {
 // errors; empty dirs allow bootstrap via `new`). Hidden (dot-prefixed) and
 // *.tmp entries — transient write-probe and lock artifacts from parallel
 // processes — do not count as foreign files.
+//
+// WHY: T-0001 — a marker wins over foreign entries: an agent's backup, an
+// index database and its sidecars must never make `-C` refuse a real store,
+// while a dir with NO marker still gets the «did you mean …/tickets?» hint.
 func isTicketsDir(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return true // let the store report the real read error
 	}
+	foreign := false
 	for _, e := range entries {
 		name := e.Name()
 		if name == ".lock" {
@@ -167,9 +172,9 @@ func isTicketsDir(dir string) bool {
 		if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".tmp") {
 			continue // hidden/transient: not a foreign file
 		}
-		return false // a visible non-marker entry → not a tickets dir
+		foreign = true // a visible non-marker entry, remembered until a marker shows up
 	}
-	return true // empty or only hidden/transient entries → bootstrap
+	return !foreign // empty or only hidden/transient entries → bootstrap
 }
 
 // sameDir reports whether a and b denote the same directory. The comparison
