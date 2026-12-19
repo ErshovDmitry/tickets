@@ -149,14 +149,16 @@ const (
 // this value to exercise the age rule.
 var tmpCreatorStateOf = tmpCreatorState
 
-// tmpCreatorState asks the OS whether pid still runs. The check is
-// os.FindProcess plus a zero signal on unix: kill(pid, 0) delivers nothing
-// and answers ESRCH only when the process is gone, which os maps to
-// os.ErrProcessDone; EPERM (another user's process) means it exists, and on
-// Windows OpenProcess answers EWINDOWS to the zero signal for a process that
-// exists — both are alive, never gone. A pid the platform does not recognise
-// (on Windows a free one) is unanswerable by this pair, so the caller falls
-// back to the file's age.
+// WHY: tmpCreatorState asks the OS whether pid still runs, and no single call
+// answers that on every platform. On unix os.FindProcess never fails and the
+// zero signal decides: kill(pid, 0) delivers nothing and answers ESRCH only
+// when the process is gone, which os maps to os.ErrProcessDone, while EPERM
+// (another user's process) means it exists. On Windows the probe splits:
+// os.FindProcess is the OpenProcess step and fails for a pid the platform
+// does not recognise (a free one), while the zero signal on the handle it
+// opened answers EWINDOWS instead of ErrProcessDone, so an existing process
+// reads as alive. Anything but ErrProcessDone is alive, never gone; an
+// unanswerable pid is left to the file's age.
 func tmpCreatorState(pid int) creatorState {
 	p, err := os.FindProcess(pid)
 	if err != nil {

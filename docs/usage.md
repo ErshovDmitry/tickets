@@ -416,7 +416,7 @@ ticket recover 7 T-0007-done.md --yes     # the same without the question, for a
 Files in the pre-MD022 layout (the current format without the blank line before and after every header) are readable, but a plain `ticket set` used to rewrite them lazily and append a "status: X → X" journal line. `normalize` performs that rewrite once, without touching the journal:
 
 ```bash
-ticket normalize --dry-run      # print the paths that would be rewritten, write nothing
+ticket normalize --dry-run      # print the paths that would be rewritten, rewrite no ticket file
 ticket normalize                # rewrite them in place
 ```
 
@@ -424,8 +424,9 @@ ticket normalize                # rewrite them in place
 - The file name is authoritative (V19): a status line in the body that disagrees with the name is rendered to the name's status, silently and without a journal entry.
 - Two guards skip a file with a warning on stderr and leave it byte-identical: bash-era label lines the parser cannot reproduce (`- Статус:`, also indented or with a `*`/`+` bullet, and with a space before the colon), and incomplete metadata (empty type/priority/project, blank title, zero created date).
 - `-P <project>` limits the run to one project (exact, case-sensitive). Duplicate numbers are reported like `list` does, both files are migrated and the exit code stays 0 — `normalize` never returns 2.
-- Deleted tickets are normalised in place as well: the walk order is main → archive → deleted, an unreadable or invalid deleted file is skipped with the same warning an archived one gets, and the file name stays authoritative. `--dry-run` writes nothing, deleted files included.
+- Deleted tickets are normalised in place as well: the walk order is main → archive → deleted, an unreadable or invalid deleted file is skipped with the same warning an archived one gets, and the file name stays authoritative. `--dry-run` rewrites no ticket file, deleted files included.
 - `--dry-run` takes no lock and no write probe, so it also works on a read-only `tickets/` directory.
+- A store open is not entirely write-free: opening the store — read-only `list`, `show` and `normalize --dry-run` included — removes the orphaned `.tmp` files of writers that already finished. That is the only write a read-only mode makes, and ticket data is never touched.
 
 The body payload is still copied verbatim: `normalize` adds no markdown spacing inside `Details` (there is no `--prose` pass), so a hand-written list or `##` sub-heading keeps its MD032/MD022 findings; in a file whose layout is already canonical, `--dry-run` reports nothing to do. Block spacing inside the payload is written by `ticket new` only, at creation time.
 
