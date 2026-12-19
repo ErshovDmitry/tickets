@@ -6,6 +6,69 @@ import (
 	"strings"
 )
 
+// UnrepresentableHeadValueError refuses a rewrite whose head value cannot
+// survive the file format: the H1 line and every meta row are single-line
+// slots, and Parse strips one trailing CR as part of the EOL, so a value
+// carrying CR or LF would come back changed (or split the line) on the
+// next parse. Refusing keeps the file bytes intact instead of losing them.
+type UnrepresentableHeadValueError struct {
+	Number int
+	Field  string
+	Value  string
+}
+
+func (e *UnrepresentableHeadValueError) Error() string {
+	return fmt.Sprintf(
+		"domain: ticket file T-%04d-*.md: field %s contains CR or LF (%q), which the file format cannot represent; refusing to rewrite",
+		e.Number, e.Field, escapeHeadValue(e.Value))
+}
+
+// escapeHeadValue renders a head value as one printable error line.
+func escapeHeadValue(v string) string {
+	const maxLen = 64
+	if len(v) > maxLen {
+		v = v[:maxLen] + "..."
+	}
+	v = strings.ReplaceAll(v, "\r", `\r`)
+	return strings.ReplaceAll(v, "\n", `\n`)
+}
+
+// unrepresentableHeadField reports the first head value (in emitted order)
+// that Render cannot write without losing bytes.
+func unrepresentableHeadField(t *Ticket) (field, value string, found bool) {
+	for _, f := range [...]struct{ name, value string }{
+		{"Title", t.Title},
+		{"Type", string(t.Type)},
+		{"Status", string(t.Status)},
+		{"Priority", string(t.Priority)},
+		{"Project", t.Project},
+		{"Tool", t.Tool},
+		{"Who", t.Who},
+	} {
+		if strings.ContainsAny(f.value, "\r\n") {
+			return f.name, f.value, true
+		}
+	}
+	return "", "", false
+}
+
+// rejectUnrepresentableHead fails a rewrite before a single byte is
+// emitted, so no caller can replace a ticket file with a lossy rendering.
+// Parsed-unrepresentable fields come first: a caller may already have
+// overwritten such a field (the filename is authoritative for Status), but
+// the bytes on disk would still be lost by the rewrite.
+func rejectUnrepresentableHead(t *Ticket) error {
+	if len(t.RawTemplates.HeadLossy) > 0 {
+		v := t.RawTemplates.HeadLossy[0]
+		return &UnrepresentableHeadValueError{Number: t.Number, Field: v.field, Value: v.value}
+	}
+	field, value, found := unrepresentableHeadField(t)
+	if !found {
+		return nil
+	}
+	return &UnrepresentableHeadValueError{Number: t.Number, Field: field, Value: value}
+}
+
 // normalizeDetails returns s without its trailing LF bytes. Renderers add
 // their own "\n\n" separator after the details payload, so trailing LF would
 // otherwise produce a triple newline (markdownlint MD012). Only LF is
@@ -16,9 +79,13 @@ func normalizeDetails(s string) string {
 
 // Render re-emits the canonical markdown for the ticket and appends unknown
 // (manual) bytes after the journal section. Rendering into a bytes.Buffer
-// cannot fail, so the returned error is always nil; it exists so callers can
-// handle rendering as a fallible operation.
+// cannot fail; the error is reserved for a head value the file format
+// cannot represent (UnrepresentableHeadValueError), so a rewrite refuses
+// instead of losing bytes.
 func Render(t *Ticket, unknown []byte) ([]byte, error) {
+	if err := rejectUnrepresentableHead(t); err != nil {
+		return nil, err
+	}
 	var b bytes.Buffer
 	d := getDict(t.Lang)
 

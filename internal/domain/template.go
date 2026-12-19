@@ -100,8 +100,13 @@ func creationLine(t *Ticket, d *dict) string {
 }
 
 // RenderNewTicket renders the initial markdown for a new ticket from the
-// embedded templates/new_ticket.md.tmpl.
+// embedded templates/new_ticket.md.tmpl. A head value the file format
+// cannot represent is refused before any bytes are produced, the same
+// fail-closed rule as Render.
 func RenderNewTicket(t *Ticket) ([]byte, error) {
+	if err := rejectUnrepresentableHead(t); err != nil {
+		return nil, err
+	}
 	tmpl, err := template.ParseFS(templates, "templates/new_ticket.md.tmpl")
 	if err != nil {
 		return nil, fmt.Errorf("parse ticket template: %w", err)
