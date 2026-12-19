@@ -63,6 +63,19 @@ go test -race ./...
 
 CI runs it as a separate job `Race` (`.github/workflows/ci.yml`, `ubuntu-latest`, build cache disabled) so the instrumented run never slows the three build legs. If the step log contains a `WARNING: DATA RACE` report, it is a real data race: reproduce it locally with the command above and fix the code — rerunning the job only repeats the same race. A red `Race` job without such a report is an ordinary test failure, a timeout or an infrastructure problem: triage it as described in `docs/ci-triage.md`.
 
+## Fuzzing parsers
+
+Each parser listed below ships a fuzz target; a new or changed parser gets its target in the same change: `FuzzParseFilename`, `FuzzParseSectionName` and `FuzzParseHeader` in `internal/domain`, `FuzzParseVersion` in `internal/releasecheck`.
+
+A plain `go test ./...` runs only the seed corpus plus every entry under `testdata/fuzz/<FuzzName>/` — milliseconds, and it does NOT explore new inputs. Exploration is a separate bounded run:
+
+```bash
+go test -run=^$ -fuzz=FuzzParseHeader -fuzztime=60s ./internal/domain
+go test -run=^$ -fuzz=FuzzParseVersion -fuzztime=60s ./internal/releasecheck
+```
+
+`-run=^$` skips the ordinary tests, `-fuzz` selects exactly one target per package, `-fuzztime` bounds the run. A panic or a violated invariant is a finding in the production parser, and Go writes the minimal input to `testdata/fuzz/<FuzzName>/` by itself. Commit that file as a regression corpus entry and open a ticket carrying the input and the violated invariant: the entry keeps the suite red until the parser is fixed, and the invariant is never weakened to make it green.
+
 ## Agent worktrees
 
 Agent worktrees live outside `$TMPDIR` and outside the repository tree; on the dev machine the convention is `/nob/dmitry/.wt/<ticket>` (lowercase ticket id, e.g. `/nob/dmitry/.wt/t0200`), created from the repository root:
