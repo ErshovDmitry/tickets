@@ -13,27 +13,39 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
+// WHY: the system true lives in /usr/bin on macOS and /bin on Linux, so the
+// helper resolves it on PATH instead of pinning a path only one platform has;
+// cmd's exit builtin needs no program at all.
+func deadPIDCommand(t *testing.T) (string, []string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return "cmd", []string{"/c", "exit"}
+	}
+	truePath, err := exec.LookPath("true")
+	if err != nil {
+		t.Fatalf("locate true: %v", err)
+	}
+	return truePath, nil
+}
+
 // spawnDeadPID returns a pid the OS has already reaped: a short-lived child
-// is started and waited for, and the sweep still sees it as gone on both
-// platforms (on unix through os.ErrProcessDone, on Windows because the process
-// object no longer exists). It fails rather than returns a live pid.
+// is started and waited for, and the sweep still sees it as gone. It fails
+// rather than returns a live pid.
 func spawnDeadPID(t *testing.T) int {
 	t.Helper()
-	args := []string{"/bin/true"}
-	if runtime.GOOS == "windows" {
-		args = []string{"cmd", "/c", "exit"}
-	}
-	cmd := exec.Command(args[0], args[1:]...)
+	name, args := deadPIDCommand(t)
+	cmd := exec.Command(name, args...)
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("start %v: %v", args, err)
+		t.Fatalf("start %s %v: %v", name, args, err)
 	}
 	pid := cmd.Process.Pid
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("wait %v: %v", args, err)
+		t.Fatalf("wait %s %v: %v", name, args, err)
 	}
 	if state := tmpCreatorState(pid); state != creatorGone && state != creatorUnknown {
 		t.Fatalf("pid %d reported %v right after Wait, want gone or unknown", pid, state)
@@ -41,10 +53,16 @@ func spawnDeadPID(t *testing.T) int {
 	return pid
 }
 
+// WHY: the Windows wall clock is coarse enough that back-to-back UnixNano
+// calls return the same value, and a second plant of the same pid would
+// overwrite the first; the counter keeps the two names apart.
+var tmpPlantSeq atomic.Int64
+
 // plantTmp writes a file named like a writeTmp artefact for pid into dir.
 func plantTmp(t *testing.T, dir string, pid int) string {
 	t.Helper()
-	path := filepath.Join(dir, fmt.Sprintf(".T-0001-open.%d-%d.md.tmp", pid, time.Now().UnixNano()))
+	nanos := time.Now().UnixNano() + tmpPlantSeq.Add(1)
+	path := filepath.Join(dir, fmt.Sprintf(".T-0001-open.%d-%d.md.tmp", pid, nanos))
 	return plantNamed(t, path)
 }
 
