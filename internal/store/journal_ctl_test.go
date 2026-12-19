@@ -37,9 +37,9 @@ type journalSite struct {
 	fields []string
 }
 
-// journalSites enumerates the five validateJournalInput callers (cross-status
-// set, same-status set, edit, archive, delete) plus the two text writers
-// (comment, section set), each reached through the real Store, never a mock.
+// journalSites enumerates the journal write paths (Create, cross-status set,
+// same-status set, edit, archive, delete) plus the two text writers (comment,
+// section set), each reached through the real Store, never a mock.
 func journalSites() []journalSite {
 	crossStatus := func(t *testing.T) (*Store, string) {
 		t.Helper()
@@ -54,6 +54,7 @@ func journalSites() []journalSite {
 		return makeDone(t)
 	}
 	return []journalSite{
+		{name: "new", setup: emptyStore, call: createWithWho, fields: []string{"who"}},
 		{
 			name:  "set",
 			setup: crossStatus,
@@ -120,6 +121,21 @@ func journalSites() []journalSite {
 	}
 }
 
+// emptyStore is the setup of the creation path: a store with no ticket yet.
+func emptyStore(t *testing.T) (*Store, string) {
+	t.Helper()
+	return newStore(t)
+}
+
+// createWithWho drives Store.Create, the site that sees the author after the
+// CLI pre-dispatch gate (`new -w`).
+func createWithWho(s *Store, who, _ string) error {
+	tk := fakeTicket(0)
+	tk.Who = who
+	_, err := s.Create(tk)
+	return err
+}
+
 // TestJournalCTLRefused pins the T-0010 contract on every journal write site:
 // each escape/control input is refused with *ErrInvalidJournalInput naming the
 // offending field, while the whole tickets tree — file names, journal bytes and
@@ -154,6 +170,59 @@ func TestJournalCTLRefused(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestJournalCTLCreateRefusesBeforeNumbering pins the T-0010 follow-up on the
+// creation path: the refusal happens before the lock, the number and the file,
+// so no number is burned and no .tmp is left behind. The creation entry's own
+// author is checked too, because the creation line renders that slot first.
+func TestJournalCTLCreateRefusesBeforeNumbering(t *testing.T) {
+	inputs := []struct{ name, value string }{
+		{"LF forged entry", "evil\n- forged (root)"},
+		{"encoded C1 CSI", "evil\u009b2J"},
+	}
+	inputs = append(inputs, journalCTLInputs...)
+
+	for _, in := range inputs {
+		t.Run("who/"+in.name, func(t *testing.T) {
+			s, dir := newStore(t)
+			assertCreateRefused(t, s, dir, func(tk *domain.Ticket) { tk.Who = in.value })
+		})
+	}
+	t.Run("creation journal entry", func(t *testing.T) {
+		s, dir := newStore(t)
+		assertCreateRefused(t, s, dir, func(tk *domain.Ticket) {
+			tk.Journal = []domain.JournalEntry{{From: domain.StatusOpen, To: domain.StatusOpen, Who: "evil\n- forged (root)"}}
+		})
+	})
+}
+
+// assertCreateRefused applies mutate to a fake ticket, runs Create on a store
+// without tickets and pins the whole contract: *ErrInvalidJournalInput naming
+// "who", an unchanged tree, no assigned number, and a following valid Create
+// that still receives number 1.
+func assertCreateRefused(t *testing.T, s *Store, dir string, mutate func(*domain.Ticket)) {
+	t.Helper()
+	before := snapshotTree(t, dir)
+	tk := fakeTicket(0)
+	mutate(tk)
+	var inv *ErrInvalidJournalInput
+	if _, err := s.Create(tk); !errors.As(err, &inv) {
+		t.Fatalf("Create err = %v, want *ErrInvalidJournalInput", err)
+	}
+	if inv.Field != "who" {
+		t.Fatalf("Field = %q, want who", inv.Field)
+	}
+	assertPrintable(t, inv.Value)
+	if tk.Number != 0 {
+		t.Fatalf("refused Create assigned Number = %d, want 0", tk.Number)
+	}
+	if after := snapshotTree(t, dir); !reflect.DeepEqual(before, after) {
+		t.Fatalf("refused Create changed the tree:\nbefore: %v\nafter:  %v", before, after)
+	}
+	if n, err := s.Create(fakeTicket(0)); err != nil || n != 1 {
+		t.Fatalf("next Create = (%d, %v), want (1, nil): the refused call burned a number", n, err)
 	}
 }
 

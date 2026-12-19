@@ -98,8 +98,9 @@ func TestRunRejectsJournalCTLInSet(t *testing.T) {
 
 // TestRunRejectsJournalCTLInWho pins the dispatch gate (T-0010): a `who` with a
 // terminal sequence is refused with the same localized message for every
-// command that writes it, before the store is even opened — `new` included,
-// which has no store-side journal guard of its own.
+// command that writes it, before the store is even opened. The gate sees only
+// the environment value; the `-w` override is covered by
+// TestRunRejectsJournalCTLInNewWhoFlag.
 func TestRunRejectsJournalCTLInWho(t *testing.T) {
 	for _, in := range journalCTLInputs {
 		for _, args := range [][]string{{"new", "проба"}, {"comment", "1", "-"}, {"archive", "1"}} {
@@ -119,6 +120,66 @@ func TestRunRejectsJournalCTLInWho(t *testing.T) {
 				assertStoreUntouched(t, dir, before)
 			})
 		}
+	}
+}
+
+// TestRunRejectsJournalCTLInNewWhoFlag pins the T-0010 follow-up: `new -w`
+// assigns the author AFTER the pre-dispatch gate, so the store's Create guard
+// is what refuses it and createError localizes the refusal. Nothing is created
+// and no number is consumed.
+func TestRunRejectsJournalCTLInNewWhoFlag(t *testing.T) {
+	inputs := []struct{ name, value string }{
+		{"LF forged entry", "evil\n- forged (root)"},
+		{"encoded C1 CSI", "evil\u009b2J"},
+	}
+	inputs = append(inputs, journalCTLInputs...)
+
+	for _, lang := range []struct {
+		name string
+		lang domain.Lang
+	}{{"RU", domain.LangRU}, {"EN", domain.LangEN}} {
+		for _, in := range inputs {
+			t.Run(lang.name+"/"+in.name, func(t *testing.T) {
+				dir := t.TempDir()
+				before := storeSnapshot(t, dir)
+				env := map[string]string{"TICKETS_DIR": dir, "TICKET_LANG": string(lang.lang)}
+				code, out, stderr := runCLI(t, []string{"new", "w bypass", "-w", in.value}, env)
+				if code != 1 {
+					t.Fatalf("code = %d, want 1; stderr %q", code, stderr)
+				}
+				if out != "" {
+					t.Fatalf("stdout = %q, want empty", out)
+				}
+				if want := domain.ErrJournalNewline(lang.lang) + "\n"; stderr != want {
+					t.Fatalf("stderr = %q, want %q", stderr, want)
+				}
+				assertStoreUntouched(t, dir, before)
+				if files, _ := filepath.Glob(filepath.Join(dir, "T-*.md")); len(files) != 0 {
+					t.Fatalf("ticket file created despite a rejected -w value: %v", files)
+				}
+			})
+		}
+	}
+}
+
+// TestNewWhoFlagAllowsPrintableInput pins the other half of the `-w` contract:
+// a plain author, TAB and emoji are accepted and written verbatim.
+func TestNewWhoFlagAllowsPrintableInput(t *testing.T) {
+	for _, who := range []string{"Иван", "тест\t🚀"} {
+		t.Run(who, func(t *testing.T) {
+			dir := t.TempDir()
+			code, out, stderr := runCLI(t, []string{"new", "проба", "-w", who}, map[string]string{"TICKETS_DIR": dir})
+			if code != 0 {
+				t.Fatalf("code = %d, stderr %q; want 0", code, stderr)
+			}
+			body, err := os.ReadFile(filepath.Join(dir, "T-0001-open.md"))
+			if err != nil {
+				t.Fatalf("read created ticket (stdout %q): %v", out, err)
+			}
+			if !strings.Contains(string(body), who) {
+				t.Fatalf("who %q not written verbatim:\n%s", who, body)
+			}
+		})
 	}
 }
 
