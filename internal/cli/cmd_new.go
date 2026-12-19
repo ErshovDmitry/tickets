@@ -249,9 +249,16 @@ func newTicket(f newFlags, typ domain.Type, prio domain.Priority, project string
 
 // createError reports a failed Create on stderr and yields exit code 1.
 func createError(stderr io.Writer, lang domain.Lang, st *store.Store, err error) int {
-	// T-0157 first: the post-write verification found a foreign file with
-	// the just-issued number; the store already removed our own file, so
-	// the conflict set is exactly amb.Paths.
+	// WHY: `new -w` sets the author after the pre-dispatch TICKET_WHO gate, so
+	// the store's refusal of a journal-unsafe value is reachable here; localize
+	// it like cmdSet does instead of printing the raw "store: journal ..." line.
+	if _, ok := errors.AsType[*store.ErrInvalidJournalInput](err); ok {
+		fmt.Fprintln(stderr, domain.ErrJournalNewline(lang))
+		return exitError
+	}
+	// T-0157 ahead of the collision and read-only checks: the post-write
+	// verification found a foreign file with the just-issued number; the store
+	// already removed our own file, so the conflict set is exactly amb.Paths.
 	var amb *store.AmbiguousNumberError
 	if errors.As(err, &amb) {
 		return reportAmbiguous(stderr, lang, amb)

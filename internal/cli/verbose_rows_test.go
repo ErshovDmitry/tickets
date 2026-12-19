@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"ticket/internal/domain"
 )
 
 // streamWriter appends tagged writes to a shared buffer and can fail the
@@ -217,7 +219,7 @@ func TestVerboseWhoNewline(t *testing.T) {
 			wantEq(t, "stderr", stderr,
 				"ticket: info: command.start command=\"new\"\n"+
 					"ticket: debug: dir.resolve source=\"TICKETS_DIR\" dir="+strconv.Quote(dir)+"\n"+
-					"ticket: комментарий/автор не может содержать перевод строки\n")
+					domain.ErrJournalNewline(domain.LangRU)+"\n")
 			if after := dirState(t, dir); after != before {
 				t.Errorf("the early exit changed the tickets dir: before %q, after %q", before, after)
 			}

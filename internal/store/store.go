@@ -250,6 +250,12 @@ func (s *Store) Find(n int) (domain.Ticket, error) {
 //     later error leaves the stamp in place.
 //   - Early-out errors (a nil ticket or a non-open status) leave t
 //     untouched.
+//   - A journal-unsafe author — t.Who, or the creation entry's
+//     Journal[0].Who that the creation line renders in preference — is
+//     rejected with *ErrInvalidJournalInput before the lock, any numbering
+//     attempt or any file creation (T-0010): the store owns the rule, since
+//     `new -w` sets the author after the CLI's pre-dispatch gate. No number
+//     is consumed and no .tmp is left behind.
 //   - A competing file with the same number detected after the write
 //     (T-0157) is *AmbiguousNumberError, testing true against
 //     ErrAmbiguousNumber. The created file is removed and t.Number holds
@@ -271,6 +277,14 @@ func (s *Store) Create(t *domain.Ticket) (int, error) {
 	}
 	if t.Status != domain.StatusOpen {
 		return 0, fmt.Errorf("store: Create requires status open, got %q", t.Status)
+	}
+	if err := validateJournalInput("", t.Who); err != nil {
+		return 0, err
+	}
+	if len(t.Journal) > 0 {
+		if err := validateJournalInput("", t.Journal[0].Who); err != nil {
+			return 0, err
+		}
 	}
 	var assigned int
 	err := s.withLock(func() error {
