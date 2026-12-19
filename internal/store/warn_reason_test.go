@@ -31,7 +31,6 @@ func TestReasonOf_Mapping(t *testing.T) {
 		{"file swapped", errFileSwapped, reasonFileSwapped},
 		{"empty file", errEmptyTicket, reasonEmptyFile},
 		{"not regular", errNotRegularFile, reasonNotRegularFile},
-		{"bad extension", errBadExtension, reasonBadExtension},
 		{"h1 mismatch", &h1MismatchError{H1: 2, WantNum: 1}, reasonH1Mismatch},
 		{"wrapped h1 mismatch", fmt.Errorf("read: %w", &h1MismatchError{H1: 2, WantNum: 1}), reasonH1Mismatch},
 		{"path error", &fs.PathError{Op: "open", Path: "x", Err: fs.ErrPermission}, reasonIOError},

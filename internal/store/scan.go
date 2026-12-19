@@ -56,6 +56,19 @@ func scanDir(dirPath string) ([]fileEntry, []ParseWarning, error) {
 		if de.IsDir() {
 			continue
 		}
+		// Only *.md entries are ticket candidates (T-0001). Every other
+		// visible file — an agent's backup, an index database and its
+		// sidecars, any stray archive — is not ticket material and is
+		// skipped silently: a foreign file in the store must not raise a
+		// warning on every read, and must never block archive/normalize.
+		if !strings.HasSuffix(name, ".md") {
+			continue
+		}
+		// WHY: a foreign .md (README, changelog) is not ticket material and
+		// must not warn on every read (T-0001).
+		if !strings.HasPrefix(name, "T-") {
+			continue
+		}
 		// Reject every non-regular entry (symlinks, FIFOs, devices): a
 		// ticket-named symlink makes ReadFile follow its target outside
 		// TICKETS_DIR, so it must never be scanned as a ticket. Loud
@@ -65,14 +78,6 @@ func scanDir(dirPath string) ([]fileEntry, []ParseWarning, error) {
 		// Windows (no type bits set for regular files).
 		if !de.Type().IsRegular() {
 			warn = append(warn, ParseWarning{Name: name, Err: errNotRegularFile, Reason: reasonOf(errNotRegularFile)})
-			continue
-		}
-		if !strings.HasSuffix(name, ".md") {
-			// Loudly record non-md files as warnings (helps spot typos
-			// like a stray README); the plan keeps List never-failing.
-			// Hidden and .tmp names never reach this branch: they were
-			// skipped above.
-			warn = append(warn, ParseWarning{Name: name, Err: errBadExtension, Reason: reasonOf(errBadExtension)})
 			continue
 		}
 		n, st, perr := domain.ParseFilename(name)
@@ -87,11 +92,6 @@ func scanDir(dirPath string) ([]fileEntry, []ParseWarning, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
 	return out, warn, nil
 }
-
-// errBadExtension is reported when a non-md file slips past the dot/tmp
-// filters. It's a sentinel of convenience so tests can match without
-// reaching into the package internals.
-var errBadExtension = &parseErr{msg: "unexpected non-.md extension"}
 
 // errNotRegularFile is reported for ticket-named entries that are not
 // regular files (symlinks, FIFOs, devices). They are skipped: reading

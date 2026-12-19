@@ -111,8 +111,8 @@ func TestNormalize_ArchiveInPlace(t *testing.T) {
 }
 
 // TestNormalize_SkipsBrokenFiles pins the never-fatal read contract: a broken
-// H1, an empty file and a non-.md stray are warnings, the good ticket is still
-// normalized and Normalize returns no error.
+// H1 and an empty file are warnings, a non-.md stray is ignored silently, the
+// good ticket is still normalized and Normalize returns no error.
 func TestNormalize_SkipsBrokenFiles(t *testing.T) {
 	s, dir := newStore(t)
 	tk := normalizeTicket("tickets")
@@ -128,14 +128,14 @@ func TestNormalize_SkipsBrokenFiles(t *testing.T) {
 		t.Fatalf("Normalize: %v", err)
 	}
 	wantChanged(t, res.Changed, good)
-	if len(res.Warnings) < 3 {
-		t.Errorf("Warnings = %v, want at least the three broken entries", res.Warnings)
+	if len(res.Warnings) < 2 {
+		t.Errorf("Warnings = %v, want at least the two broken entries", res.Warnings)
 	}
 	reasons := make(map[string]bool, len(res.Warnings))
 	for _, w := range res.Warnings {
 		reasons[w.Reason] = true
 	}
-	for _, want := range []string{reasonH1Mismatch, reasonEmptyFile, reasonBadExtension} {
+	for _, want := range []string{reasonH1Mismatch, reasonEmptyFile} {
 		if !reasons[want] {
 			t.Errorf("missing warning reason %q in %v", want, res.Warnings)
 		}
