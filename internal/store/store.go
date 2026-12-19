@@ -174,14 +174,20 @@ func newStoreWithOptions(dir string, readOnly bool, opts []Option) (*Store, erro
 	for _, opt := range opts {
 		opt(s)
 	}
+	// WHY: an orphaned .tmp is the store's own transient artefact, never
+	// ticket data, so clearing it on open is not a mutation of the store's
+	// content; the sweep is best-effort and never fails the open (T-0013).
+	s.sweepOrphanTmp()
 	return s, nil
 }
 
 // NewReadOnly validates the directory and returns a Store for read-only
 // commands (List, Find and friends) only: it skips the write probe, so
-// opening a directory never mutates it. Mutations (Create, SetStatus,
-// Archive, Delete) are rejected at runtime: withLock returns ErrReadOnly for a
-// read-only Store.
+// opening a directory never mutates a ticket. The one write an open may make
+// is the removal of orphaned .tmp files left by a dead writer
+// (sweepOrphanTmp) — a transient artefact of the store, never ticket data.
+// Mutations (Create, SetStatus, Archive, Delete) are rejected at runtime:
+// withLock returns ErrReadOnly for a read-only Store.
 func NewReadOnly(dir string, opts ...Option) (*Store, error) {
 	if err := validateDir(dir); err != nil {
 		return nil, err
