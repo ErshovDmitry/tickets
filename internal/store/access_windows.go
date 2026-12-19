@@ -8,17 +8,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// WHY: golang.org/x/sys/windows exports no AccessCheck, so the advapi32 export is resolved lazily — the same idiom the package uses for every other call x/sys does not wrap.
+// WHY: golang.org/x/sys/windows exports no AccessCheck, so the advapi32 export is resolved lazily.
 var (
 	advapi32        = windows.NewLazySystemDLL("advapi32.dll")
 	procAccessCheck = advapi32.NewProc("AccessCheck")
 )
 
-// WHY: x/sys has no FILE_ALL_ACCESS constant; this composition expands to every right the Win32 file mapping assigns, which is what GENERIC_ALL in an ACE must resolve to.
-const fileAllAccess = windows.STANDARD_RIGHTS_REQUIRED | windows.SYNCHRONIZE | windows.DELETE |
-	windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA |
-	windows.FILE_READ_EA | windows.FILE_WRITE_EA | windows.FILE_EXECUTE |
-	windows.FILE_READ_ATTRIBUTES | windows.FILE_WRITE_ATTRIBUTES
+// WHY: x/sys has no FILE_ALL_ACCESS constant; winnt.h defines it as STANDARD_RIGHTS_REQUIRED|SYNCHRONIZE|0x1FF, and GENERIC_ALL in an ACE must resolve to exactly that.
+const fileAllAccess = windows.STANDARD_RIGHTS_REQUIRED | windows.SYNCHRONIZE | 0x1FF
 
 type genericMapping struct {
 	GenericRead    uint32
@@ -62,10 +59,11 @@ func accessAllowed(sd *windows.SECURITY_DESCRIPTOR, token windows.Token) (bool, 
 	var granted uint32
 	var allowed int32
 
+	// WHY: AccessCheck fails with ERROR_GENERIC_NOT_MAPPED when DesiredAccess still carries generic bits, so the already-mapped file read mask is passed.
 	ok, _, err := procAccessCheck.Call(
 		uintptr(unsafe.Pointer(sd)),
 		uintptr(token),
-		uintptr(windows.GENERIC_READ),
+		uintptr(windows.FILE_GENERIC_READ),
 		uintptr(unsafe.Pointer(&mapping)),
 		uintptr(unsafe.Pointer(&privileges)),
 		uintptr(unsafe.Pointer(&privilegesLen)),
@@ -80,7 +78,9 @@ func accessAllowed(sd *windows.SECURITY_DESCRIPTOR, token windows.Token) (bool, 
 
 // WHY: effective read access on Windows comes from the DACL, not from mode bits — os.Chmod only toggles the read-only attribute, so stat-based checks would call a denied source readable (08-acceptance-rights.md п. 3).
 func platformAccessCheck(path string) (bool, error) {
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	// WHY: AccessCheck fails with ERROR_INVALID_SECURITY_DESCR unless the descriptor carries owner and group SIDs, so they are requested together with the DACL.
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, err
 	}

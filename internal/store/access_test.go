@@ -50,6 +50,8 @@ func TestSourceReadable_RealFile(t *testing.T) {
 }
 
 func TestSourceReadable_Chmod000(t *testing.T) {
+	// WHY: Windows stores no POSIX mode bits, so chmod 000 leaves the file readable; the denial case on Windows is covered by access_windows_test.go.
+	skipWindowsPOSIXMode(t)
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses mode bits, so chmod 000 cannot deny read")
 	}
