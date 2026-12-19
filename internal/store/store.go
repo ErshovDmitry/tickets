@@ -202,6 +202,11 @@ func (s *Store) List() ([]domain.Ticket, []ParseWarning) {
 	}
 	var tickets []domain.Ticket
 	for _, e := range entries {
+		// WHY: probe before open, so a denied source is not-readable, not a read error with another cause.
+		if !SourceReadable(filepath.Join(s.Dir, e.Name)) {
+			warnings = append(warnings, ParseWarning{Name: e.Name, Err: errNotReadable, Reason: reasonNotReadable})
+			continue
+		}
 		tk, err := readTicketHeader(filepath.Join(s.Dir, e.Name), e.Number)
 		if err != nil {
 			warnings = append(warnings, ParseWarning{Name: e.Name, Err: err, Reason: reasonOf(err)})
