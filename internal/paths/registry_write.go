@@ -41,7 +41,8 @@ var renameFile = os.Rename
 
 // SaveRegistry runs one serially locked read-modify-write cycle on the
 // registry and returns the resulting document. The order is fixed (plan C2):
-// create the config directory, take the exclusive lock on ticket.json.lock,
+// make sure the config directory exists (ensureRegistryDir refuses a symlink
+// before anything is touched), take the exclusive lock on ticket.json.lock,
 // load and strictly validate the current file, let mutate change the loaded
 // registry, re-validate the entries and replace the file atomically.
 //
@@ -54,11 +55,8 @@ func SaveRegistry(mutate func(*Registry) error) (*Registry, error) {
 		return nil, err
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, registryDirMode); err != nil {
-		return nil, writeError(dir, err)
-	}
-	if err := tightenDirMode(dir); err != nil {
-		return nil, writeError(dir, err)
+	if err := ensureRegistryDir(dir); err != nil {
+		return nil, registryDirError(dir, err)
 	}
 	release, err := lock.Acquire(filepath.Join(dir, registryLockFileName))
 	if err != nil {
@@ -89,6 +87,40 @@ func normalizeProjectNames(registry *Registry) {
 	for i := range registry.Projects {
 		registry.Projects[i].Name = strings.TrimSpace(registry.Projects[i].Name)
 	}
+}
+
+// ensureRegistryDir creates the config directory when it is missing and
+// narrows an existing one to registryDirMode. WHY: os.MkdirAll and os.Chmod
+// follow a symlink, so a link planted at os.UserConfigDir()/ticket would put
+// ticket.json and its lock file into the link target and narrow that
+// directory's mode — the path is therefore Lstat-checked (IsRealDir, the
+// validArchiveDir precedent) and a symlink or a regular file is refused
+// before any mutation (T-0011). Residual TOCTOU window between the Lstat and
+// the mutations below is accepted, like every other path check in the
+// package: whoever can plant that link already owns the config parent.
+func ensureRegistryDir(dir string) error {
+	real, err := IsRealDir(dir)
+	if err != nil {
+		return err
+	}
+	if !real {
+		// WHY: MkdirAll applies registryDirMode exactly when it creates the
+		// directory, so a fresh directory is already 0700 and needs no
+		// tightening; only a pre-existing one can carry group/other bits.
+		return os.MkdirAll(dir, registryDirMode)
+	}
+	return tightenDirMode(dir)
+}
+
+// registryDirError classifies a failure of ensureRegistryDir: an unsafe path
+// (IsRealDir's ErrNotRealDir — a symlink or a regular file) keeps that kind,
+// so the CLI renders the localized refusal; an I/O failure stays a plain
+// write error (T-0011).
+func registryDirError(dir string, cause error) error {
+	if errors.Is(cause, ErrNotRealDir) {
+		return kindedWriteError(ErrNotRealDir, dir, cause)
+	}
+	return writeError(dir, cause)
 }
 
 // tightenDirMode narrows an existing config directory. MkdirAll applies the
@@ -195,8 +227,15 @@ func scrubTmp(cause error, f *os.File, name string) error {
 // writeError wraps a write-path failure with ErrRegistryWrite and the typed
 // registry error carrying the offending path and the underlying cause.
 func writeError(path string, cause error) error {
+	return kindedWriteError(ErrRegistryWrite, path, cause)
+}
+
+// kindedWriteError is writeError with the granular kind spelled out: an
+// unsafe config directory keeps IsRealDir's ErrNotRealDir kind, so callers
+// can render a localized refusal instead of a generic write failure (T-0011).
+func kindedWriteError(kind error, path string, cause error) error {
 	return fmt.Errorf("%w: %w", ErrRegistryWrite, &RegistryError{
-		Kind: ErrRegistryWrite, Path: path, Cause: cause,
+		Kind: kind, Path: path, Cause: cause,
 		reason: fmt.Sprintf("write %s: %v", path, cause),
 	})
 }
