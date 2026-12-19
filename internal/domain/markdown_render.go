@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
-// UnrepresentableHeadValueError refuses a rewrite whose head value cannot
-// survive the file format: the H1 line and every meta row are single-line
-// slots, and Parse strips one trailing CR as part of the EOL, so a value
-// carrying CR or LF would come back changed (or split the line) on the
-// next parse. Refusing keeps the file bytes intact instead of losing them.
+// WHY: the H1 line and every meta row are single-line slots, and Parse
+// strips one trailing CR as part of the EOL, so a head value carrying CR or
+// LF would come back changed (or split the line) on the next parse; this
+// error refuses the rewrite and keeps the file bytes intact instead.
 type UnrepresentableHeadValueError struct {
 	Number int
 	Field  string
@@ -23,18 +23,19 @@ func (e *UnrepresentableHeadValueError) Error() string {
 		e.Number, e.Field, escapeHeadValue(e.Value))
 }
 
-// escapeHeadValue renders a head value as one printable error line.
 func escapeHeadValue(v string) string {
 	const maxLen = 64
 	if len(v) > maxLen {
-		v = v[:maxLen] + "..."
+		cut := maxLen
+		for cut > 0 && !utf8.RuneStart(v[cut]) {
+			cut--
+		}
+		v = v[:cut] + "..."
 	}
 	v = strings.ReplaceAll(v, "\r", `\r`)
 	return strings.ReplaceAll(v, "\n", `\n`)
 }
 
-// unrepresentableHeadField reports the first head value (in emitted order)
-// that Render cannot write without losing bytes.
 func unrepresentableHeadField(t *Ticket) (field, value string, found bool) {
 	for _, f := range [...]struct{ name, value string }{
 		{"Title", t.Title},
@@ -52,11 +53,11 @@ func unrepresentableHeadField(t *Ticket) (field, value string, found bool) {
 	return "", "", false
 }
 
-// rejectUnrepresentableHead fails a rewrite before a single byte is
-// emitted, so no caller can replace a ticket file with a lossy rendering.
-// Parsed-unrepresentable fields come first: a caller may already have
-// overwritten such a field (the filename is authoritative for Status), but
-// the bytes on disk would still be lost by the rewrite.
+// WHY: the refusal fires before a single byte is emitted, so no caller can
+// replace a ticket file with a lossy rendering; parsed-unrepresentable
+// fields come first because a caller may already have overwritten the field
+// (the filename is authoritative for Status) while the disk bytes would
+// still be lost by the rewrite.
 func rejectUnrepresentableHead(t *Ticket) error {
 	if len(t.RawTemplates.HeadLossy) > 0 {
 		v := t.RawTemplates.HeadLossy[0]
@@ -78,10 +79,11 @@ func normalizeDetails(s string) string {
 }
 
 // Render re-emits the canonical markdown for the ticket and appends unknown
-// (manual) bytes after the journal section. Rendering into a bytes.Buffer
-// cannot fail; the error is reserved for a head value the file format
-// cannot represent (UnrepresentableHeadValueError), so a rewrite refuses
-// instead of losing bytes.
+// (manual) bytes after the journal section.
+//
+// WHY: rendering into a bytes.Buffer cannot fail, so the returned error is
+// reserved for a head value the file format cannot represent
+// (UnrepresentableHeadValueError) — a rewrite refuses instead of losing bytes.
 func Render(t *Ticket, unknown []byte) ([]byte, error) {
 	if err := rejectUnrepresentableHead(t); err != nil {
 		return nil, err

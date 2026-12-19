@@ -96,15 +96,12 @@ type rawTemplates struct {
 	// value / dict default.
 	Bodies map[sectionName]rawBody
 
-	// HeadLossy records head values parsed from the file that the format
-	// cannot represent (CR or LF inside the value, T-0009). Any rewrite
-	// would change or drop those bytes, so Render refuses the ticket even
-	// when the caller overwrites the field before rendering.
+	// WHY: a parsed value with CR or LF cannot be written back, so its raw
+	// bytes are kept here and Render refuses the ticket even after the
+	// caller overwrites the field (T-0009).
 	HeadLossy []lossyHeadValue
 }
 
-// lossyHeadValue is one unrepresentable head value captured by Parse: the
-// field name Render reports and the bytes the file actually holds.
 type lossyHeadValue struct {
 	field string
 	value string

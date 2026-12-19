@@ -138,6 +138,7 @@ func applyHeadMeta(t *Ticket, line string) bool {
 			storeMeta(t, "Tool", line, values[0])
 		case "Created":
 			if len(values) == 2 {
+				t.noteHeadValue("Created", values[0])
 				t.Created, t.Who = parseTS(values[0]), values[1]
 				t.noteHeadValue("Who", values[1])
 				// Degenerate lines (empty/garbled timestamp, values not at
@@ -154,10 +155,9 @@ func applyHeadMeta(t *Ticket, line string) bool {
 	return false
 }
 
-// noteHeadValue records a parsed head value that a rewrite must not write
-// silently: CR or LF inside it cannot round-trip through the single-line
-// H1/meta slots, so Render refuses the whole ticket (T-0009), even if a
-// caller overwrites the field before rendering.
+// WHY: a head value carrying CR or LF cannot round-trip through the
+// single-line H1/meta slots, so it is recorded here and Render refuses the
+// whole ticket (T-0009) even after a caller overwrites the field.
 func (t *Ticket) noteHeadValue(field, value string) {
 	if strings.ContainsAny(value, "\r\n") {
 		t.RawTemplates.HeadLossy = append(t.RawTemplates.HeadLossy, lossyHeadValue{field: field, value: value})
