@@ -100,13 +100,47 @@ func TestLockRaced_SwappedLockStillSucceeds(t *testing.T) {
 	}
 }
 
-func TestLockRaced_FnErrorKeepsPriority(t *testing.T) {
+func TestLockRaced_StickyAfterLaterCleanAndFailedMutations(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows cannot unlink an open lock file")
 	}
+	s, err := New(t.TempDir())
+	must(t, err)
+	_, err = s.Create(fakeTicket(0))
+	must(t, err)
+	err = s.withLock(func() error {
+		if serr := swapLockInode(s.lockPath()); serr != nil {
+			return serr
+		}
+		_, _, ierr := s.setStatusLocked(1, domain.StatusWip, "tester", "raced-first")
+		return ierr
+	})
+	must(t, err)
+	if !s.LockRaced() {
+		t.Fatal("LockRaced() = false after initial swap")
+	}
+	_, _, err = s.SetStatus(1, domain.StatusOpen, "tester", "clean-second")
+	must(t, err)
+	if !s.LockRaced() {
+		t.Fatal("LockRaced() = false after later clean mutation; want sticky true")
+	}
+	errBoom := errors.New("later fn failed")
+	err = s.withLock(func() error { return errBoom })
+	if !errors.Is(err, errBoom) {
+		t.Fatalf("withLock err = %v, want %v", err, errBoom)
+	}
+	if !s.LockRaced() {
+		t.Fatal("LockRaced() = false after later failed fn; want sticky true")
+	}
+}
+
+func TestLockRaced_FnErrorKeepsPriority(t *testing.T) {
 	errBoom := errors.New("fn failed")
 	for _, swap := range []bool{false, true} {
 		t.Run(fmt.Sprint("swap=", swap), func(t *testing.T) {
+			if swap && runtime.GOOS == "windows" {
+				t.Skip("Windows cannot unlink an open lock file")
+			}
 			s, _, rec := newLoggingStore(t)
 			err := s.withLock(func() error {
 				if swap {
@@ -207,5 +241,22 @@ func TestLockRaced_ConcurrentSwapsAndReaders(t *testing.T) {
 	tickets, _ := s.List()
 	if len(tickets) != raceWorkers {
 		t.Fatalf("List() returned %d tickets, want %d", len(tickets), raceWorkers)
+	}
+	for num := 1; num <= raceWorkers; num++ {
+		tk, err := s.Find(num)
+		must(t, err)
+		for round := 0; round < raceRounds; round++ {
+			marker := fmt.Sprintf("swap-%d-%d", num, round)
+			found := false
+			for _, entry := range tk.Journal {
+				if strings.Contains(entry.Comment, marker) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("ticket %d journal missing marker %q", num, marker)
+			}
+		}
 	}
 }
