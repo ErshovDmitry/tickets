@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"ticket/internal/domain"
 )
@@ -81,6 +82,10 @@ type Store struct {
 	// every ticket the Store rewrites (T-0263); empty (the default)
 	// disables stamping, so unit tests render the pre-T-0263 bytes.
 	toolVersion string
+
+	// WHY: a post-hoc lock swap after a committed mutation is a sticky fact
+	// read outside withLock, possibly concurrently (T-0012).
+	lockRaced atomic.Bool
 }
 
 // Option configures a Store built by New or NewReadOnly.
@@ -124,6 +129,10 @@ func (s *Store) Logger() *slog.Logger {
 		return s.logger
 	}
 	return slog.New(slog.DiscardHandler)
+}
+
+func (s *Store) LockRaced() bool {
+	return s != nil && s.lockRaced.Load()
 }
 
 // validateDir checks that dir is a non-empty path to an existing
