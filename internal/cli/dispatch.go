@@ -105,7 +105,7 @@ func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang
 		code = cmdArchive(st, args, who, project, lang, stdout, stderr)
 	}
 	lg.Info("command.done", "command", cmd, "code", code)
-	warnLockRaced(st, code, lang, stdout, stderr)
+	warnLockRaced(st, code, lang, stderr)
 	return code
 }
 

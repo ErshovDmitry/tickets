@@ -26,10 +26,10 @@ func TestWarnLockRaced(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			warnLockRaced(stubLockRaced{tc.raced}, tc.code, tc.lang, &stdout, &stderr)
-			if stderr.Len() != 0 || stdout.Len() != 0 {
-				t.Fatalf("code=%d raced=%v: stdout=%q stderr=%q, want both empty", tc.code, tc.raced, stdout.String(), stderr.String())
+			var stderr bytes.Buffer
+			warnLockRaced(stubLockRaced{tc.raced}, tc.code, tc.lang, &stderr)
+			if stderr.Len() != 0 {
+				t.Fatalf("code=%d raced=%v: stderr=%q, want empty", tc.code, tc.raced, stderr.String())
 			}
 		})
 	}
@@ -39,14 +39,11 @@ func TestWarnLockRaced(t *testing.T) {
 	}
 	for _, lang := range []domain.Lang{domain.LangEN, domain.LangRU} {
 		t.Run("prints exact single warning line for "+string(lang), func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			warnLockRaced(stubLockRaced{true}, exitOK, lang, &stdout, &stderr)
+			var stderr bytes.Buffer
+			warnLockRaced(stubLockRaced{true}, exitOK, lang, &stderr)
 			want := domain.WarnLockRaced(lang) + "\n"
 			if stderr.String() != want || strings.Count(stderr.String(), "\n") != 1 || !strings.HasSuffix(stderr.String(), "\n") {
 				t.Fatalf("stderr = %q, want exact single newline-terminated line %q", stderr.String(), want)
-			}
-			if stdout.Len() != 0 {
-				t.Fatalf("stdout = %q, want empty", stdout.String())
 			}
 		})
 	}

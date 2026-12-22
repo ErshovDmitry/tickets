@@ -16,7 +16,7 @@ type lockRacedReporter interface {
 // their own error. Printing goes straight to stderr rather than the logger
 // (silent without --verbose) or stdout (machine-consumed), keeping the exit
 // code and stdout bytes unchanged.
-func warnLockRaced(st lockRacedReporter, code int, lang domain.Lang, stdout, stderr io.Writer) {
+func warnLockRaced(st lockRacedReporter, code int, lang domain.Lang, stderr io.Writer) {
 	if code != exitOK || !st.LockRaced() {
 		return
 	}
