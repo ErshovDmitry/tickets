@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"strings"
 
 	"ticket/internal/domain"
 	"ticket/internal/paths"
@@ -65,13 +64,15 @@ func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang
 		return exitError
 	}
 	who := whoFrom(env)
-	// T-0065: defense-in-depth. Reject CR/LF in TICKET_WHO/USER before
-	// dispatching the command — the store also guards (it's the truth),
-	// but a localized message is friendlier than the store's
-	// "store: journal who must not contain a line break" line. cmdSet
-	// and cmdArchive re-validate the comment and the merged `who` per
-	// the same contract.
-	if strings.ContainsAny(who, "\r\n") {
+	// WHY: T-0065 defense-in-depth. A `who` that cannot live in a journal
+	// entry — CR/LF, any other C0 control, DEL, a C1 control or malformed
+	// UTF-8 (T-0010) — is refused here with a localized message before the
+	// command runs and before any ticket file is touched. The store re-checks
+	// the EFFECTIVE author on every journal write path, Create included, so a
+	// value that bypasses this gate (`new -w` overrides the author after it)
+	// is still refused; cmdSet additionally pre-checks the comment for CR/LF,
+	// a subset the store rejects as well.
+	if store.JournalUnsafe(who) {
 		fmt.Fprintln(stderr, domain.ErrJournalNewline(lang))
 		return exitError
 	}
