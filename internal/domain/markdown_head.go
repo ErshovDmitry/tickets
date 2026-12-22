@@ -38,6 +38,7 @@ func absorbHeadLine(t *Ticket, flags *headFlags, line string) section {
 			t.Number, _ = strconv.Atoi(m[1]) // tolerant: overflow -> 0
 			t.Type = Type(m[2])
 			t.Title = m[3]
+			t.noteHeadValue("Title", m[3])
 		} else {
 			// A repeated valid H1 is a dropped "# " line: a blank right
 			// after it is markup (rule ii).
@@ -121,19 +122,25 @@ func applyHeadMeta(t *Ticket, line string) bool {
 		switch key {
 		case "Status":
 			t.Status = Status(values[0])
+			t.noteHeadValue("Status", values[0])
 			storeMeta(t, "Status", line, values[0])
 		case "Priority":
 			t.Priority = Priority(values[0])
+			t.noteHeadValue("Priority", values[0])
 			storeMeta(t, "Priority", line, values[0])
 		case "Project":
 			t.Project = values[0]
+			t.noteHeadValue("Project", values[0])
 			storeMeta(t, "Project", line, values[0])
 		case "Tool":
 			t.Tool = values[0]
+			t.noteHeadValue("Tool", values[0])
 			storeMeta(t, "Tool", line, values[0])
 		case "Created":
 			if len(values) == 2 {
+				t.noteHeadValue("Created", values[0])
 				t.Created, t.Who = parseTS(values[0]), values[1]
+				t.noteHeadValue("Who", values[1])
 				// Degenerate lines (empty/garbled timestamp, values not at
 				// grammar positions) store nothing: Render falls back to
 				// dict emission.
@@ -146,4 +153,13 @@ func applyHeadMeta(t *Ticket, line string) bool {
 	}
 
 	return false
+}
+
+// WHY: a head value carrying CR or LF cannot round-trip through the
+// single-line H1/meta slots, so it is recorded here and Render refuses the
+// whole ticket (T-0009) even after a caller overwrites the field.
+func (t *Ticket) noteHeadValue(field, value string) {
+	if strings.ContainsAny(value, "\r\n") {
+		t.RawTemplates.HeadLossy = append(t.RawTemplates.HeadLossy, lossyHeadValue{field: field, value: value})
+	}
 }
