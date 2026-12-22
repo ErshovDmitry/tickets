@@ -168,11 +168,12 @@ func stringFieldSetters(dj *dictJSON) map[string]*string {
 		"storesMigrateApplied":          &dj.StoresMigrateApplied,
 		"errMigrateLegacy":              &dj.ErrMigrateLegacy,
 		"errMigrateApply":               &dj.ErrMigrateApply,
+		"warnLockRaced":                 &dj.WarnLockRaced,
 	}
 }
 
 // TestValidateDictStringFieldsCovered guards the setter table: dictJSON must
-// have exactly 140 string fields, every one covered by stringFieldSetters,
+// have exactly 141 string fields, every one covered by stringFieldSetters,
 // and each setter must point at the struct field carrying the same json tag.
 // A newly added string field without a test case fails here.
 func TestValidateDictStringFieldsCovered(t *testing.T) {
@@ -202,8 +203,8 @@ func TestValidateDictStringFieldsCovered(t *testing.T) {
 		}
 		*sp = ""
 	}
-	if stringFields != 140 {
-		t.Errorf("dictJSON: expected 140 string fields, got %d", stringFields)
+	if stringFields != 141 {
+		t.Errorf("dictJSON: expected 141 string fields, got %d", stringFields)
 	}
 	if len(setters) != stringFields {
 		t.Errorf("setter table: expected %d entries, got %d", stringFields, len(setters))
@@ -265,8 +266,8 @@ func TestValidateDictHeaders(t *testing.T) {
 // expects the "<jsonKey>: empty" error for it.
 func TestValidateDictEmptyFields(t *testing.T) {
 	probe := stringFieldSetters(&dictJSON{})
-	if len(probe) != 140 {
-		t.Fatalf("setter table: expected 140 entries, got %d", len(probe))
+	if len(probe) != 141 {
+		t.Fatalf("setter table: expected 141 entries, got %d", len(probe))
 	}
 	for key := range probe {
 		t.Run(key, func(t *testing.T) {
