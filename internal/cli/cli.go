@@ -118,8 +118,7 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	// Version bypass runs before i18n initialisation and language
 	// resolution: `ticket version` must keep working even if the embedded
 	// dictionaries are broken, and it must not consult the locale at all.
-	switch cmd {
-	case "version", "--version", "-v":
+	if isVersionAlias(cmd) {
 		_, _ = io.WriteString(stdout, versionLine())
 		return exitOK
 	}
@@ -152,12 +151,8 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	}
 	switch cmd {
 	case "init":
-		if len(args) > 1 {
-			if args[1] == "-h" || args[1] == "--help" {
-				return printUsage(stdout, stderr, lang)
-			}
-			printUsage(stdout, stderr, lang)
-			return exitError
+		if code, done := extraArgsUsage(args, lang, stdout, stderr); done {
+			return code
 		}
 		return cmdInit(env, flagDir, lang, stdout, stderr)
 	case "update-check":
@@ -166,66 +161,89 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 		// update-check must work in any directory, offline, with no tickets
 		// structure at all. Output is localized, so the case sits after i18n
 		// init and lang resolution, beside init (same help/extra-args shape).
-		if len(args) > 1 {
-			if args[1] == "-h" || args[1] == "--help" {
-				return printUsage(stdout, stderr, lang)
-			}
-			printUsage(stdout, stderr, lang)
-			return exitError
+		if code, done := extraArgsUsage(args, lang, stdout, stderr); done {
+			return code
 		}
 		return cmdUpdateCheck(lang, version, stdout, stderr)
 	case "projects", "stores":
-		// T-0249: registry inventory and store diagnostics. Routed here, NOT
-		// via runLogged/dispatch (the update-check precedent): those resolve
-		// a tickets dir first, while projects/stores must work from an
-		// unresolvable cwd. Output is localized, so the case sits after i18n
-		// init and lang resolution, beside update-check.
-		// T-0255: `projects` gains the write subcommands add|edit|remove
-		// (LOCK L1); they are routed HERE for the same reason — the write
-		// path locates the registry itself and never needs a store. Bare
-		// `projects` stays the read-only inventory, any other token stays a
-		// usage error, `stores` keeps its extra-args refusal.
-		if len(args) > 1 && (args[1] == "-h" || args[1] == "--help") {
-			return printUsage(stdout, stderr, lang)
-		}
-		if cmd == "projects" {
-			if len(args) > 1 && isProjectsSubcommand(args[1]) {
-				return cmdProjectsWrite(lang, args[1], args[2:], stdout, stderr)
-			}
-			if len(args) > 1 {
-				printUsage(stdout, stderr, lang)
-				return exitError
-			}
-			return cmdProjects(lang, stdout, stderr)
-		}
-		// T-0256: `stores migrate` is routed before the extra-args refusal.
-		// It takes no env map and no -C value on purpose: the source and the
-		// target are the global locations, not the current project's store.
-		if len(args) > 1 && args[1] == storesMigrateSub {
-			return cmdStoresMigrate(lang, args[2:], stdout, stderr)
+		return runInventoryCommand(cmd, args, env, flagDir, lang, stdout, stderr)
+	case "help", "-h", "--help":
+		return printUsage(stdout, stderr, lang)
+	}
+	if isStoreCommand(cmd) {
+		return runStoreCommand(cmd, args[1:], env, lang, flagDir, verbose, stdout, stderr)
+	}
+	printUsage(stdout, stderr, lang)
+	return exitError
+}
+
+func runStoreCommand(cmd string, args []string, env map[string]string, lang domain.Lang, flagDir string, verbose bool, stdout, stderr io.Writer) int {
+	// WHY: search (T-0001) shares runLogged and the -h/--help first-arg interception with list/show.
+	// Subcommand help interception (T-0041): -h/--help as the FIRST
+	// argument is never a valid positional (new: title; show/set/archive/
+	// recover/delete: ticket ref; list: filter), so print usage and exit 0. Only
+	// args[1] is checked: flag values (-d text, -P project) and the
+	// subsequent positionals (incl. the set comment) all land in args[2+],
+	// so a --help there must NOT trigger help ("new Тикет -d \"see
+	// --help\"" stays a real ticket creation).
+	if len(args) > 0 && isHelpFlag(args[0]) {
+		return printUsage(stdout, stderr, lang)
+	}
+	return runLogged(cmd, args, env, lang, flagDir, verbose, stdout, stderr)
+}
+
+func isVersionAlias(cmd string) bool {
+	return cmd == "version" || cmd == "--version" || cmd == "-v"
+}
+
+func isHelpFlag(s string) bool {
+	return s == "-h" || s == "--help"
+}
+
+func extraArgsUsage(args []string, lang domain.Lang, stdout, stderr io.Writer) (int, bool) {
+	if len(args) <= 1 {
+		return 0, false
+	}
+	if !isHelpFlag(args[1]) {
+		printUsage(stdout, stderr, lang)
+		return exitError, true
+	}
+	return printUsage(stdout, stderr, lang), true
+}
+
+func runInventoryCommand(cmd string, args []string, env map[string]string, flagDir string, lang domain.Lang, stdout, stderr io.Writer) int {
+	// T-0249: registry inventory and store diagnostics. Routed here, NOT
+	// via runLogged/dispatch (the update-check precedent): those resolve
+	// a tickets dir first, while projects/stores must work from an
+	// unresolvable cwd. Output is localized, so the case sits after i18n
+	// init and lang resolution, beside update-check.
+	// T-0255: `projects` gains the write subcommands add|edit|remove
+	// (LOCK L1); they are routed HERE for the same reason — the write
+	// path locates the registry itself and never needs a store. Bare
+	// `projects` stays the read-only inventory, any other token stays a
+	// usage error, `stores` keeps its extra-args refusal.
+	if len(args) > 1 && isHelpFlag(args[1]) {
+		return printUsage(stdout, stderr, lang)
+	}
+	if cmd == "projects" {
+		if len(args) > 1 && isProjectsSubcommand(args[1]) {
+			return cmdProjectsWrite(lang, args[1], args[2:], stdout, stderr)
 		}
 		if len(args) > 1 {
 			printUsage(stdout, stderr, lang)
 			return exitError
 		}
-		return cmdStores(env, flagDir, lang, stdout, stderr)
-	// WHY: search (T-0001) shares runLogged and the -h/--help first-arg interception with list/show.
-	case "new", "list", "show", "set", "archive", "recover", "delete", "normalize", "edit", "comment", "section", "search":
-		// Subcommand help interception (T-0041): -h/--help as the FIRST
-		// argument is never a valid positional (new: title; show/set/archive/
-		// recover/delete: ticket ref; list: filter), so print usage and exit 0. Only
-		// args[1] is checked: flag values (-d text, -P project) and the
-		// subsequent positionals (incl. the set comment) all land in args[2+],
-		// so a --help there must NOT trigger help ("new Тикет -d \"see
-		// --help\"" stays a real ticket creation).
-		if len(args) > 1 && (args[1] == "-h" || args[1] == "--help") {
-			return printUsage(stdout, stderr, lang)
-		}
-		return runLogged(cmd, args[1:], env, lang, flagDir, verbose, stdout, stderr)
-	case "help", "-h", "--help":
-		return printUsage(stdout, stderr, lang)
-	default:
+		return cmdProjects(lang, stdout, stderr)
+	}
+	// T-0256: `stores migrate` is routed before the extra-args refusal.
+	// It takes no env map and no -C value on purpose: the source and the
+	// target are the global locations, not the current project's store.
+	if len(args) > 1 && args[1] == storesMigrateSub {
+		return cmdStoresMigrate(lang, args[2:], stdout, stderr)
+	}
+	if len(args) > 1 {
 		printUsage(stdout, stderr, lang)
 		return exitError
 	}
+	return cmdStores(env, flagDir, lang, stdout, stderr)
 }
