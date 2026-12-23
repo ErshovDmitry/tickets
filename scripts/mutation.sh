@@ -21,7 +21,9 @@ set -euo pipefail
 # builtin rejects fractional numbers ("73.33" is not a valid number).
 export LC_ALL=C LANG=C
 
-readonly GREMLINS_VERSION="v0.6.0"
+# WHY: one pin with scripts/mutation-gate.sh (gremlins v0.10.1);
+# v0.6.0 --diff does not match subpackage paths.
+readonly GREMLINS_VERSION="v0.10.1"
 readonly GREMLINS_MODULE="github.com/go-gremlins/gremlins"
 readonly GREMLINS_PKG="${GREMLINS_MODULE}/cmd/gremlins"
 readonly INSTALL_CMD="go install ${GREMLINS_PKG}@${GREMLINS_VERSION}"
@@ -241,7 +243,8 @@ killed="$(json_int "${REPORT}" mutants_killed)" || die "cannot read mutants_kill
 lived="$(json_int "${REPORT}" mutants_lived)" || die "cannot read mutants_lived from ${REPORT}"
 not_covered="$(json_int "${REPORT}" mutants_not_covered)" || die "cannot read mutants_not_covered from ${REPORT}"
 not_viable="$(json_int "${REPORT}" mutants_not_viable)" || not_viable=0
-timed_out="$(json_status_count "${REPORT}" "TIMED OUT")"
+# WHY: gremlins v0.10 splits run timeouts out of "TIMED OUT" into "RUN TIMED OUT".
+timed_out="$(($(json_status_count "${REPORT}" "TIMED OUT") + $(json_status_count "${REPORT}" "RUN TIMED OUT")))"
 
 total=$((killed + lived))
 efficacy="$(awk -v k="${killed}" -v l="${lived}" 'BEGIN { if (k + l > 0) printf "%.2f", 100 * k / (k + l); else printf "0.00" }')"
