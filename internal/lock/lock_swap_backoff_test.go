@@ -123,60 +123,107 @@ func TestAcquireViaSwapBudgetIgnoresLockWait(t *testing.T) {
 	<-held
 }
 
-func startUniqueLockSwapper(t *testing.T, path string) {
-	t.Helper()
-	stop, done := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		for n := 0; ; n++ {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			next := filepath.Join(filepath.Dir(path), fmt.Sprintf("swap-%d.lock", n))
-			if err := os.WriteFile(next, nil, 0o600); err == nil {
-				_ = os.Rename(next, path)
-			}
-		}
-	}()
-	t.Cleanup(func() { close(stop); <-done })
-}
+func TestAcquireLockedSwapReturnsErrLockSwapFast(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".lock")
+	prevBudget := swapBudget
+	swapBudget = 80 * time.Millisecond
+	t.Cleanup(func() { swapBudget = prevBudget })
 
-func acquireUntilSwap(t *testing.T, path string, timeout time.Duration) time.Duration {
-	t.Helper()
-	for range 2000 {
+	for _, timeout := range []time.Duration{10 * time.Second, 0} {
+		calls := stubAcquireTry(t, func(string, int) (*Locker, error) {
+			return nil, fmt.Errorf("injected swap: %w", ErrLockSwap)
+		})
+
 		start := time.Now()
 		lk, err := AcquireLocked(path, timeout)
 		elapsed := time.Since(start)
-		if err == nil {
-			_ = lk.Release()
-			continue
+
+		if lk != nil {
+			t.Errorf("AcquireLocked(%s) returned a Locker under a permanent swap", timeout)
 		}
 		if !errors.Is(err, ErrLockSwap) || errors.Is(err, ErrLocked) {
 			t.Fatalf("AcquireLocked(%s) err = %v, want ErrLockSwap and not ErrLocked", timeout, err)
 		}
-		return elapsed
+		if timeout <= 0 {
+			if *calls != 1 {
+				t.Errorf("AcquireLocked(%s) made %d attempts, want exactly 1", timeout, *calls)
+			}
+			if elapsed >= swapBudget {
+				t.Errorf("AcquireLocked(%s) took %s, want one instant attempt", timeout, elapsed)
+			}
+			continue
+		}
+		if elapsed >= time.Second {
+			t.Errorf("AcquireLocked(%s) took %s, want ≈ swapBudget (%s)", timeout, elapsed, swapBudget)
+		}
 	}
-	t.Fatalf("AcquireLocked(%s) never observed a swap in 2000 attempts", timeout)
-	return 0
 }
 
-func TestAcquireLockedSwapReturnsErrLockSwapFast(t *testing.T) {
+func TestAcquireLockedKeepsWaitingAfterTransientSwap(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".lock")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	prevBudget := swapBudget
-	swapBudget = 100 * time.Millisecond
+	swapBudget = 60 * time.Millisecond
 	t.Cleanup(func() { swapBudget = prevBudget })
-	startUniqueLockSwapper(t, path)
 
-	for _, timeout := range []time.Duration{10 * time.Second, 0} {
-		elapsed := acquireUntilSwap(t, path, timeout)
-		if elapsed > swapBudget+time.Second {
-			t.Errorf("AcquireLocked(%s) took %s, want <= %s (swap budget + slack)", timeout, elapsed, swapBudget+time.Second)
+	start := time.Now()
+	contended := 5 * swapBudget
+	calls := stubAcquireTry(t, func(p string, call int) (*Locker, error) {
+		if call == 1 {
+			return nil, fmt.Errorf("injected swap: %w", ErrLockSwap)
 		}
+		if time.Since(start) < contended {
+			return nil, fmt.Errorf("injected contention: %w", ErrLocked)
+		}
+		return tryAcquire(p)
+	})
+
+	lk, err := AcquireLocked(path, 2*time.Second)
+	if err != nil || lk == nil {
+		t.Fatalf("AcquireLocked after one swap + contention longer than the swap window: lk=%v err=%v, want success", lk, err)
+	}
+	defer lk.Release()
+	if *calls < 3 {
+		t.Errorf("acquireTry calls = %d, want retries through the contention phase", *calls)
+	}
+}
+
+func TestAcquireLockedSwapPastDeadlineReturnsErrLockSwap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".lock")
+	stubAcquireTry(t, func(string, int) (*Locker, error) {
+		return nil, fmt.Errorf("injected swap: %w", ErrLockSwap)
+	})
+
+	timeout := 120 * time.Millisecond
+	start := time.Now()
+	lk, err := AcquireLocked(path, timeout)
+	elapsed := time.Since(start)
+
+	if lk != nil {
+		t.Error("AcquireLocked returned a Locker under a permanent swap")
+	}
+	if !errors.Is(err, ErrLockSwap) || errors.Is(err, ErrLocked) {
+		t.Fatalf("err = %v, want ErrLockSwap and not ErrLocked", err)
+	}
+	if elapsed < timeout || elapsed >= time.Second {
+		t.Errorf("AcquireLocked took %s, want ≈ timeout %s", elapsed, timeout)
+	}
+}
+
+func TestAcquireLockedContentionAfterSwapEndsInErrLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".lock")
+	stubAcquireTry(t, func(_ string, call int) (*Locker, error) {
+		if call == 1 {
+			return nil, fmt.Errorf("injected swap: %w", ErrLockSwap)
+		}
+		return nil, fmt.Errorf("injected contention: %w", ErrLocked)
+	})
+
+	lk, err := AcquireLocked(path, 120*time.Millisecond)
+	if lk != nil {
+		t.Error("AcquireLocked returned a Locker under permanent contention")
+	}
+	if !errors.Is(err, ErrLocked) || errors.Is(err, ErrLockSwap) {
+		t.Fatalf("err = %v, want ErrLocked and not ErrLockSwap", err)
 	}
 }
 
