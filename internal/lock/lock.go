@@ -14,6 +14,7 @@
 //	func AcquireLocked(path string, timeout time.Duration) (*Locker, error)
 //	func (*Locker) StillValid() error
 //	var ErrLocked = errors.New(...)
+//	var ErrLockSwap = errors.New(...)
 //
 // Both Acquire and TryAcquire hand back (*Locker).OnceRelease as a
 // func() error suitable for `defer`; the closure is non-nil iff err is
@@ -25,6 +26,8 @@
 // is held (T-0073 inode swap). Acquire and TryAcquire verify right after
 // locking that the flock still guards the file currently at path, and
 // (*Locker).StillValid re-checks this after a critical section (post-hoc).
+// A detected swap is reported as ErrLockSwap (never ErrLocked): Acquire
+// retries with full-jitter backoff within a 2s budget before giving up.
 package lock
 
 import (
@@ -40,11 +43,6 @@ import (
 // another process, and wrapped by AcquireLocked when its deadline
 // expires. Callers detect it with errors.Is.
 var ErrLocked = errors.New("lock: already held by another process")
-
-// maxSwapRetries bounds the unlock-close-reopen loop in acquireVia for
-// the case where the lock file keeps being replaced between open and
-// flock: up to maxSwapRetries attempts total, then acquireVia gives up.
-const maxSwapRetries = 8
 
 // pollInterval is the pause between TryAcquire attempts in the
 // AcquireLocked timeout loop, capped by the remaining deadline.
@@ -104,16 +102,17 @@ func Acquire(path string) (release func() error, err error) {
 // Right after the lock is granted, acquireVia verifies that the locked file
 // is still the one at path (T-0073 guard): if another process replaced
 // the file in the open→flock window, the flock would guard a stale inode
-// nobody else can observe. On such a swap it unlocks, closes, reopens
-// whatever is at path now and retries, up to maxSwapRetries times;
-// a stat failure of path other than "does not exist" is returned as a
-// hard error instead.
+// nobody else can observe. On such a swap it unlocks, closes, sleeps a
+// full-jitter backoff (capped by swapMaxDelay and remaining budget) and
+// reopens path. When swapBudget is exhausted it returns an error wrapping
+// ErrLockSwap; a stat failure other than ENOENT is a hard error.
 func acquireVia(path string, open func(string) (*os.File, error), progress bool) (*Locker, error) {
 	f, err := open(path)
 	if err != nil {
 		return nil, err
 	}
-	for retries := 0; ; retries++ {
+	start := swapNow()
+	for attempt := 0; ; attempt++ {
 		if lockErr := lockExclusive(f); lockErr != nil {
 			_ = f.Close()
 			return nil, fmt.Errorf("lock: lock %s: %w", path, lockErr)
@@ -130,13 +129,13 @@ func acquireVia(path string, open func(string) (*os.File, error), progress bool)
 			}
 			return &Locker{f: f, path: path}, nil
 		}
-		// Stale inode: drop the useless flock and retry on the file
-		// that is at path now (fail-closed).
 		_ = unlock(f)
 		_ = f.Close()
-		if retries+1 >= maxSwapRetries {
-			return nil, fmt.Errorf("lock: %s: lock file keeps being replaced; gave up after %d attempts", path, retries+1)
+		remaining := swapBudget - swapNow().Sub(start)
+		if remaining <= 0 {
+			return nil, fmt.Errorf("%w: %s: gave up after %d attempts in %s", ErrLockSwap, path, attempt+1, swapBudget)
 		}
+		swapSleep(min(swapDelay(attempt), remaining))
 		if f, err = open(path); err != nil {
 			return nil, err
 		}
@@ -145,11 +144,9 @@ func acquireVia(path string, open func(string) (*os.File, error), progress bool)
 
 // tryAcquireFile finishes a non-blocking acquire on an already-open f:
 // it takes the non-blocking exclusive lock and verifies the locked file
-// is still the one at path. A detected swap closes f and reports
-// ErrLocked (fail-closed, T-0073); a stat failure of path other than
-// "does not exist" closes f and is returned as a hard error wrapped
-// with path context. Split out of TryAcquire so the swap branch can be
-// exercised deterministically by tests.
+// is still the one at path. A detected swap closes f and returns an error
+// wrapping ErrLockSwap (fail-closed, T-0073), never ErrLocked; a stat error
+// of path other than "does not exist" returns a hard error with path context.
 func tryAcquireFile(f *os.File, path string) (*Locker, error) {
 	lockErr := tryLockExclusive(f)
 	if lockErr != nil {
@@ -168,7 +165,7 @@ func tryAcquireFile(f *os.File, path string) (*Locker, error) {
 	if swapped {
 		_ = unlock(f)
 		_ = f.Close()
-		return nil, ErrLocked
+		return nil, fmt.Errorf("%w: %s", ErrLockSwap, path)
 	}
 	return newLocked(f, path), nil
 }
@@ -185,9 +182,8 @@ func tryAcquire(path string) (*Locker, error) {
 // TryAcquire is the non-blocking counterpart of Acquire. When the lock is
 // held by another process it returns (nil, ErrLocked) without spinning.
 // Other open and lock failures are wrapped with path context; detect
-// both cases with errors.Is. If the lock file was replaced in the
-// open→flock window (T-0073), the attempt fails with ErrLocked instead
-// of reporting a success on a stale inode.
+// both cases with errors.Is. A swap in the open→flock window (T-0073)
+// fails with ErrLockSwap (not ErrLocked), never success on a stale inode.
 func TryAcquire(path string) (release func() error, err error) {
 	lk, err := tryAcquire(path)
 	if err != nil {
