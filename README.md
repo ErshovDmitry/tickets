@@ -27,6 +27,7 @@ From the project root:
 ticket init                                             # create tickets/ (idempotent)
 ticket new "Broken export" -t BUG -p high -d "Fails on large files"
 ticket list [--type BUG|OPS|TD|ENH] [--priority low|normal|high]   # active tickets (open + wip)
+ticket search export                                  # full-text search in the main directory, archive and deleted/ (--limit 50 default, --json array)
 ticket show 7 [--section <name>] [--json]               # print a ticket (searches the archive and deleted/); --section = section body only, --json = JSON document (mutually exclusive)
 ticket set 7 done "fixed, tests green"                  # change status, renames the file
 ticket edit 7 --title "Export fails on huge files"      # edit metadata in place; silent success, one journal line per changed field
@@ -53,7 +54,7 @@ Beyond per-project `tickets/` directories, `ticket` can keep a per-user **projec
 - `2` — ambiguous ticket number: the number belongs to several ticket files; the number and the conflicting files are printed to stderr.
 - `3` — update available: the explicit `ticket update-check` found a newer release on GitHub (the command never runs automatically; `0` covers up to date / no releases / dev build, a failed check is `1` and never blocks other commands).
 
-`ticket list` and `ticket normalize` report parse warnings and duplicate numbers on stderr but still exit 0: they are inventory and migration commands, never a gate.
+`ticket list`, `ticket search` and `ticket normalize` report parse warnings and duplicate numbers on stderr but still exit 0: they are inventory, search and migration commands, never a gate.
 
 `ticket recover` uses the same codes: `0` also covers a conservative no-op — a repeat after a successful recovery, or a single file already named `<new-file>` — so `0` means the wanted file name is on disk and never proves that a recovery happened; `1` covers a usage error, a refused confirmation, a missing ticket, an I/O error (archive scan included), the keep-old choice and a name that is not the crash pair; `2` means the number cannot be recovered automatically — more than two files, diverging content or equal statuses. The ambiguity report prints both conflicting absolute paths, while `<new-file>` for `recover` is always a bare basename.
 
