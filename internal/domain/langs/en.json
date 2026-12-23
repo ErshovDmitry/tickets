@@ -150,5 +150,12 @@
   "errMigrateLegacy": "ticket: cannot read the legacy store %s",
   "errMigrateApply": "ticket: migration failed (%s): %s",
   "errMigrateConfigDirUnsafe": "ticket: config directory %s is a symlink or a file; migration refused",
-  "warnLockRaced": "ticket: warning: the lock file was replaced while held — the change was applied; verify the result"
+  "warnLockRaced": "ticket: warning: the lock file was replaced while held — the change was applied; verify the result",
+
+  "errSearchNoTerms": "ticket: search requires at least one term",
+  "errSearchStatusInvalid": "ticket: status must be one of: open wip done closed",
+  "errSearchWhereInvalid": "ticket: --where must be one of: main archive deleted",
+  "errSearchLimitInvalid": "ticket: --limit must be a non-negative integer",
+  "searchNoMatches": "No matches.",
+  "searchTruncated": "ticket: showing %d of %d matches (--limit 0 shows all)"
 }

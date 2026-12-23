@@ -150,5 +150,12 @@
   "errMigrateLegacy": "ticket: не удалось прочитать старый стор %s",
   "errMigrateApply": "ticket: сбой переноса (%s): %s",
   "errMigrateConfigDirUnsafe": "ticket: каталог конфига %s — симлинк или файл; перенос запрещён",
-  "warnLockRaced": "ticket: предупреждение: файл блокировки был подменён во время удержания — изменение применено; проверьте результат"
+  "warnLockRaced": "ticket: предупреждение: файл блокировки был подменён во время удержания — изменение применено; проверьте результат",
+
+  "errSearchNoTerms": "ticket: search требует хотя бы один термин",
+  "errSearchStatusInvalid": "ticket: статус — один из: open wip done closed",
+  "errSearchWhereInvalid": "ticket: --where — один из: main archive deleted",
+  "errSearchLimitInvalid": "ticket: --limit — целое число ≥ 0",
+  "searchNoMatches": "Совпадений нет.",
+  "searchTruncated": "ticket: показано %d из %d совпадений (--limit 0 — без лимита)"
 }

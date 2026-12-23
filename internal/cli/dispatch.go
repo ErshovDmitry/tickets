@@ -85,6 +85,8 @@ func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang
 		code = cmdNew(st, args, who, project, lang, stdout, stderr)
 	case "list":
 		code = cmdList(st, args, who, project, lang, stdout, stderr)
+	case "search":
+		code = cmdSearch(st, args, who, project, lang, stdout, stderr)
 	case "show":
 		code = cmdShow(st, args, who, project, lang, stdout, stderr)
 	case "set":

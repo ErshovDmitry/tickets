@@ -209,7 +209,8 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 			return exitError
 		}
 		return cmdStores(env, flagDir, lang, stdout, stderr)
-	case "new", "list", "show", "set", "archive", "recover", "delete", "normalize", "edit", "comment", "section":
+	// WHY: search (T-0001) shares runLogged and the -h/--help first-arg interception with list/show.
+	case "new", "list", "show", "set", "archive", "recover", "delete", "normalize", "edit", "comment", "section", "search":
 		// Subcommand help interception (T-0041): -h/--help as the FIRST
 		// argument is never a valid positional (new: title; show/set/archive/
 		// recover/delete: ticket ref; list: filter), so print usage and exit 0. Only

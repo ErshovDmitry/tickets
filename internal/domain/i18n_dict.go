@@ -179,6 +179,13 @@ type dictJSON struct {
 	ErrMigrateApply            string `json:"errMigrateApply"`
 	ErrMigrateConfigDirUnsafe  string `json:"errMigrateConfigDirUnsafe"`
 	WarnLockRaced              string `json:"warnLockRaced"`
+
+	ErrSearchNoTerms       string `json:"errSearchNoTerms"`
+	ErrSearchStatusInvalid string `json:"errSearchStatusInvalid"`
+	ErrSearchWhereInvalid  string `json:"errSearchWhereInvalid"`
+	ErrSearchLimitInvalid  string `json:"errSearchLimitInvalid"`
+	SearchNoMatches        string `json:"searchNoMatches"`
+	SearchTruncated        string `json:"searchTruncated"`
 }
 
 // loadDict parses JSON data into a dict, with validation.

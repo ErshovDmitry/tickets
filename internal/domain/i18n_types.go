@@ -230,6 +230,13 @@ type dict struct {
 	errMigrateApply            string // 2 %s: stage, detail
 	errMigrateConfigDirUnsafe  string // 1 %s: the refused config path
 	warnLockRaced              string // no placeholders
+
+	errSearchNoTerms       string // no placeholders
+	errSearchStatusInvalid string // no placeholders
+	errSearchWhereInvalid  string // no placeholders
+	errSearchLimitInvalid  string // no placeholders
+	searchNoMatches        string // no placeholders
+	searchTruncated        string // 2 %d: shown count, total count
 }
 
 // Init error classes returned (wrapped) by loadFromFS and stored by the
