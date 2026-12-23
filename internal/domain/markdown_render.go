@@ -90,95 +90,100 @@ func Render(t *Ticket, unknown []byte) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	d := getDict(t.Lang)
+	writeHeadline(&b, t)
+	writeMetaBlock(&b, t, d)
+	writeHeadStray(&b, t)
+	writeSummary(&b, t, d)
+	writeDetails(&b, t, d)
+	writeBodySection(&b, t, secNameUserComments, d.headers[2], t.bodyRawOr(secNameUserComments, t.UserComments))
+	writeBodySection(&b, t, secNameComments, d.headers[3], t.bodyRawOr(secNameComments, t.Comments))
+	writeJournal(&b, t, d)
+	b.Write(unknown)
+	return b.Bytes(), nil
+}
 
+func writeHeadline(b *bytes.Buffer, t *Ticket) {
 	// H1 line is always the same format.
-	fmt.Fprintf(&b, "# T-%04d · %s: %s\n\n", t.Number, t.Type, t.Title)
+	fmt.Fprintf(b, "# T-%04d · %s: %s\n\n", t.Number, t.Type, t.Title)
+}
 
+func writeMetaBlock(b *bytes.Buffer, t *Ticket, d *dict) {
 	// Meta lines: prefer raw segments — literal text around the value slots
 	// captured at Parse time (T-0036). Segments contain no printf
 	// placeholders, so a literal "%s" in a user free suffix or value is
 	// emitted verbatim. Absent entries emit the dict form.
-	if seg, ok := t.RawTemplates.Meta["Status"]; ok {
+	writeMetaField(b, t, "Status", string(t.Status), d.statusFmt)
+	writeMetaField(b, t, "Priority", string(t.Priority), d.priorityFmt)
+	writeCreatedField(b, t, d)
+	writeMetaField(b, t, "Project", t.Project, d.projectFmt)
+	// The Tool slot is optional (T-0263): an empty Tool emits no line at
+	// all — the guard covers both the raw segment and the dict emission —
+	// so a store without the slot stays byte-canonical.
+	if t.Tool != "" {
+		writeMetaField(b, t, "Tool", t.Tool, d.toolFmt)
+	}
+	b.WriteString("\n")
+}
+
+func writeMetaField(b *bytes.Buffer, t *Ticket, key, value, dictFmt string) {
+	if seg, ok := t.RawTemplates.Meta[key]; ok {
 		b.WriteString(seg.Prefix)
-		b.WriteString(string(t.Status))
+		b.WriteString(value)
 		b.WriteString(seg.Suffix)
 		b.WriteString("\n")
 	} else {
-		fmt.Fprintf(&b, d.statusFmt+"\n", t.Status)
+		fmt.Fprintf(b, dictFmt+"\n", value)
 	}
-	if seg, ok := t.RawTemplates.Meta["Priority"]; ok {
-		b.WriteString(seg.Prefix)
-		b.WriteString(string(t.Priority))
-		b.WriteString(seg.Suffix)
-		b.WriteString("\n")
-	} else {
-		fmt.Fprintf(&b, d.priorityFmt+"\n", t.Priority)
-	}
+}
+
+func writeCreatedField(b *bytes.Buffer, t *Ticket, d *dict) {
+	ts := t.Created.Format(tsLayout)
 	if seg, ok := t.RawTemplates.Meta["Created"]; ok {
 		b.WriteString(seg.Prefix)
-		b.WriteString(t.Created.Format(tsLayout))
+		b.WriteString(ts)
 		b.WriteString(seg.Middle)
 		b.WriteString(t.Who)
 		b.WriteString(seg.Suffix)
 		b.WriteString("\n")
 	} else {
-		fmt.Fprintf(&b, d.createdFmt+"\n", t.Created.Format(tsLayout), t.Who)
+		fmt.Fprintf(b, d.createdFmt+"\n", ts, t.Who)
 	}
-	if seg, ok := t.RawTemplates.Meta["Project"]; ok {
-		b.WriteString(seg.Prefix)
-		b.WriteString(string(t.Project))
-		b.WriteString(seg.Suffix)
-		b.WriteString("\n")
-	} else {
-		fmt.Fprintf(&b, d.projectFmt+"\n", t.Project)
-	}
-	// The Tool slot is optional (T-0263): an empty Tool emits no line at
-	// all — the guard covers both the raw segment and the dict emission —
-	// so a store without the slot stays byte-canonical.
-	if t.Tool != "" {
-		if seg, ok := t.RawTemplates.Meta["Tool"]; ok {
-			b.WriteString(seg.Prefix)
-			b.WriteString(t.Tool)
-			b.WriteString(seg.Suffix)
-			b.WriteString("\n")
-		} else {
-			fmt.Fprintf(&b, d.toolFmt+"\n", t.Tool)
-		}
-	}
-	b.WriteString("\n")
+}
 
+func writeHeadStray(b *bytes.Buffer, t *Ticket) {
 	// Head-strays anchor right after the metadata block, before the
 	// Summary header (T-0166).
 	if len(t.HeadStray) > 0 {
 		b.WriteString(strings.Join(t.HeadStray, "\n"))
 		b.WriteString("\n\n")
 	}
+}
 
+func writeSectionHeader(b *bytes.Buffer, t *Ticket, name sectionName, dictHeader string) {
 	// Section headers: prefer raw templates, else dict. Every header is
 	// followed by a blank line (MD022 blanks-around-headings).
-	if raw, ok := t.RawTemplates.Headers[secNameSummary]; ok {
+	if raw, ok := t.RawTemplates.Headers[name]; ok {
 		b.WriteString(raw)
-		b.WriteString("\n\n")
 	} else {
-		b.WriteString(d.headers[0])
-		b.WriteString("\n\n")
+		b.WriteString(dictHeader)
 	}
+	b.WriteString("\n\n")
+}
+
+func writeSummary(b *bytes.Buffer, t *Ticket, d *dict) {
+	writeSectionHeader(b, t, secNameSummary, d.headers[0])
 	// Raw sidecar (T-0245): re-emit the captured bytes only while the
 	// public value still equals the snapshot; otherwise the current value.
 	if len(t.Brief) > 0 {
 		b.WriteString(t.bodyRawOr(secNameSummary, strings.Join(t.Brief, "\n")))
 		b.WriteString("\n\n")
 	} else {
-		fmt.Fprintf(&b, "%s\n\n", t.Title)
+		fmt.Fprintf(b, "%s\n\n", t.Title)
 	}
+}
 
-	if raw, ok := t.RawTemplates.Headers[secNameDetails]; ok {
-		b.WriteString(raw)
-		b.WriteString("\n\n")
-	} else {
-		b.WriteString(d.headers[1])
-		b.WriteString("\n\n")
-	}
+func writeDetails(b *bytes.Buffer, t *Ticket, d *dict) {
+	writeSectionHeader(b, t, secNameDetails, d.headers[1])
 	// Only trailing LF bytes are normalized away: the separator below is
 	// added unconditionally, so a payload keeping its trailing LF would
 	// emit three consecutive newlines (markdownlint MD012). CR, spaces and
@@ -189,56 +194,27 @@ func Render(t *Ticket, unknown []byte) ([]byte, error) {
 		b.WriteString(d.detailsStub)
 	}
 	b.WriteString("\n\n")
+}
 
-	if raw, ok := t.RawTemplates.Headers[secNameUserComments]; ok {
-		b.WriteString(raw)
-		b.WriteString("\n\n")
-	} else {
-		b.WriteString(d.headers[2])
-		b.WriteString("\n\n")
-	}
+func writeBodySection(b *bytes.Buffer, t *Ticket, name sectionName, dictHeader, body string) {
+	writeSectionHeader(b, t, name, dictHeader)
 	// Empty section renders the bare header: the long placeholder is no
 	// longer emitted (plan "User comments" Option A) — new tickets create
 	// the section empty. Legacy files holding the placeholder still parse
 	// to "" via isStubLine. Note: the shorter T-0034 stub variant is NOT
 	// an isStubLine match and stays content by design.
-	userComments := t.bodyRawOr(secNameUserComments, t.UserComments)
-	if userComments != "" {
-		b.WriteString(userComments)
-	}
 	// Separator after content: a non-empty section ends with a blank line
 	// before the next header; an empty section needs nothing — the header
 	// already emitted its own trailing blank line.
-	if userComments != "" {
+	if body != "" {
+		b.WriteString(body)
 		b.WriteString("\n\n")
 	}
+}
 
-	if raw, ok := t.RawTemplates.Headers[secNameComments]; ok {
-		b.WriteString(raw)
-		b.WriteString("\n\n")
-	} else {
-		b.WriteString(d.headers[3])
-		b.WriteString("\n\n")
-	}
-	comments := t.bodyRawOr(secNameComments, t.Comments)
-	if comments != "" {
-		b.WriteString(comments)
-	}
-	// Same conditional separator as User comments above.
-	if comments != "" {
-		b.WriteString("\n\n")
-	}
-
-	if raw, ok := t.RawTemplates.Headers[secNameJournal]; ok {
-		b.WriteString(raw)
-		b.WriteString("\n\n")
-	} else {
-		b.WriteString(d.headers[4])
-		b.WriteString("\n\n")
-	}
+func writeJournal(b *bytes.Buffer, t *Ticket, d *dict) {
+	writeSectionHeader(b, t, secNameJournal, d.headers[4])
 	for _, e := range t.Journal {
-		writeJournalLine(&b, e, t.Lang)
+		writeJournalLine(b, e, t.Lang)
 	}
-	b.Write(unknown)
-	return b.Bytes(), nil
 }
