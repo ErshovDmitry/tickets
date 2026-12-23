@@ -147,5 +147,6 @@
   "storesMigrateConflictAbort": "ticket: migration aborted: %s conflict(s), nothing was changed",
   "storesMigrateApplied": "ticket: migrated %s file(s); the legacy store is archived at %s",
   "errMigrateLegacy": "ticket: cannot read the legacy store %s",
-  "errMigrateApply": "ticket: migration failed (%s): %s"
+  "errMigrateApply": "ticket: migration failed (%s): %s",
+  "warnLockRaced": "ticket: warning: the lock file was replaced while held — the change was applied; verify the result"
 }
