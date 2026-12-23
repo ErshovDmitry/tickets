@@ -34,7 +34,7 @@ func writeSearchResult(o searchOptions, hits []store.SearchHit, lang domain.Lang
 				Snippet:  h.Snippet,
 			}
 		}
-		if err := json.NewEncoder(stdout).Encode(dtos); err != nil {
+		if err := json.NewEncoder(withoutSanitize(stdout)).Encode(dtos); err != nil {
 			fmt.Fprintf(stderr, "ticket: JSON encode error: %v\n", err)
 			return exitError
 		}

@@ -42,7 +42,7 @@ func writeListResult(o listOptions, output []domain.Ticket, lang domain.Lang, st
 				Created:  t.Created.Format("2006-01-02T15:04:05Z07:00"),
 			}
 		}
-		enc := json.NewEncoder(stdout)
+		enc := json.NewEncoder(withoutSanitize(stdout))
 		if err := enc.Encode(dtos); err != nil {
 			fmt.Fprintf(stderr, "ticket: JSON encode error: %v\n", err)
 			return exitError

@@ -105,7 +105,7 @@ Environment variables (`TICKETS_DIR`, `TICKET_WHO`, `TICKET_LANG`, `TICKET_LOCK_
 - ONE comment argument — it is a source, not a literal: `-` is stdin, `@<file>` is the content of that file, `@@name` is the file named `@name` (exactly one `@` is stripped, `@@` is not an escape). Any other single argument is used literally.
 - `@` alone as the ONE comment argument — an error (exit 1): the path after `@` is required. The diagnostics reuse the `-d` wording (they say "file details"), the same messages as for `new -d`.
 - The content is copied byte for byte, and exactly one trailing LF or CRLF is stripped — so a file written by `echo` (one final newline) is accepted. Any other CR or LF — a second trailing LF (`x\n\n`), a lone trailing CR (`x\r`), an embedded or multi-line break — is refused (exit 1): the ticket name, its bytes and the journal stay unchanged.
-- A control character in the journal comment or in `TICKET_WHO` — C0 (0x00–0x1F except TAB), DEL (0x7F), a C1 control (0x80–0x9F) or a malformed UTF-8 byte — is refused (exit 1) with the same guarantee: `show` prints the journal verbatim, so an ESC/OSC sequence would reach the reader's terminal. TAB and multi-byte UTF-8 (emoji, Cyrillic) stay allowed.
+- A control character in the journal comment or in `TICKET_WHO` — C0 (0x00–0x1F except TAB), DEL (0x7F), a C1 control (0x80–0x9F) or a malformed UTF-8 byte — is refused (exit 1) with the same guarantee: the journal line is stored verbatim, so an ESC/OSC sequence would stay in the ticket file (`show` escapes it on output). TAB and multi-byte UTF-8 (emoji, Cyrillic) stay allowed.
 - An empty file or empty stdin — an empty comment: a status change still works, but a same-status `set` fails as it does without a comment (exit 1).
 - ZERO comment arguments — the comment is empty (a same-status `set` without a comment is an error, as before).
 - TWO or more comment arguments — they are joined with a single space and used literally: no file is read and stdin is not touched, so a flag-like word (`-x`) stays literal.
@@ -202,7 +202,7 @@ STORE is the resolved store name (`general`, the registry name, or the legacy ba
 
 ## Reading one ticket (`show --section`, `show --json`)
 
-`ticket show <number|filename> [--section <name>] [--json]` has three mutually exclusive output modes. The plain form is unchanged: the ticket file is printed byte for byte on stdout, extra arguments stay a warning on stderr (exit 0). A bare `--section` or `--json` token selects one of the two new modes, and those modes validate their flags strictly BEFORE the ticket is read: an unknown flag, a repeated flag, a glued `--section=<name>`, extra positional arguments or the `--section`+`--json` combination are errors on stderr with exit 1 and an empty stdout.
+`ticket show <number|filename> [--section <name>] [--json]` has three mutually exclusive output modes. The plain form prints the ticket file on stdout with control characters escaped — C0 (except LF and TAB) and DEL as `\xNN`, C1 and bidi/zero-width format runes as `\uNNNN`, invalid UTF-8 byte by byte — and extra arguments stay a warning on stderr (exit 0). The `--json` document is not escaped: `encoding/json` keeps its own contract. A bare `--section` or `--json` token selects one of the two new modes, and those modes validate their flags strictly BEFORE the ticket is read: an unknown flag, a repeated flag, a glued `--section=<name>`, extra positional arguments or the `--section`+`--json` combination are errors on stderr with exit 1 and an empty stdout.
 
 `--section <name>` prints only the section BODY — no `##` header line — followed by exactly one LF:
 
@@ -292,6 +292,7 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       the modes are mutually exclusive; diagnostics go to stderr only; extra positional args: warning (exit 0) in plain, error (exit 1) in --section/--json;
       --project <name> selects the store (general or a registry entry) and works from any current directory; only the split "--project name" form, the "--project=name" form is refused;
       an unknown or moved/deleted project, a missing value or a repeated flag is exit 1; -P stays the filter/metadata flag and never selects a store
+      text output escapes control characters: C0 (except LF and TAB) and DEL as \xNN, C1 and bidi/zero-width format runes as \uNNNN, invalid UTF-8 byte by byte; --json output is unchanged
   ticket set <number> <status> ["comment"]
       change the status (renames the file itself and appends a line to the ticket journal);
       re-setting the same status with a comment appends a journal entry

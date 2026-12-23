@@ -65,7 +65,7 @@ func runShowJSON(stdout, stderr io.Writer, lang domain.Lang, tk domain.Ticket, u
 	}
 	// json.Marshal never appends a newline; exactly one is added here.
 	payload = append(payload, '\n')
-	n, werr := stdout.Write(payload)
+	n, werr := withoutSanitize(stdout).Write(payload)
 	if werr != nil {
 		return reportShowWriteError(stderr, lang, werr)
 	}
