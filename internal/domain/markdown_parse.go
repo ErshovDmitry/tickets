@@ -83,7 +83,7 @@ func absorbLine(t *Ticket, details, userComments, comments *[]string, sec sectio
 			return secHeadStray
 		}
 		openStray(flags)
-		t.HeadStray = append(t.HeadStray, line)
+		t.noteHeadStray(line)
 		return secHeadStray
 	default: // secHead
 		return absorbHeadLine(t, flags, line)

@@ -61,7 +61,7 @@ func absorbHeadLine(t *Ticket, flags *headFlags, line string) section {
 		// Unrecognized header (D1): start secHeadStray — the line is
 		// captured and no meta line after it is captured.
 		openStray(flags)
-		t.HeadStray = append(t.HeadStray, line)
+		t.noteHeadStray(line)
 		return secHeadStray
 	}
 	if strings.HasPrefix(line, "# ") {
@@ -75,7 +75,7 @@ func absorbHeadLine(t *Ticket, flags *headFlags, line string) section {
 		return secHead
 	}
 	openStray(flags)
-	t.HeadStray = append(t.HeadStray, line)
+	t.noteHeadStray(line)
 	return secHead
 }
 
@@ -162,4 +162,14 @@ func (t *Ticket) noteHeadValue(field, value string) {
 	if strings.ContainsAny(value, "\r\n") {
 		t.RawTemplates.HeadLossy = append(t.RawTemplates.HeadLossy, lossyHeadValue{field: field, value: value})
 	}
+}
+
+// WHY: Render joins HeadStray with LF, so a stray line keeping a CR after
+// trimEOL (e.g. "## Orphan head\r\r\n") would lose that CR on the next
+// Parse; record it like a head value and let Render refuse (T-0015).
+func (t *Ticket) noteHeadStray(line string) {
+	if strings.ContainsAny(line, "\r\n") {
+		t.RawTemplates.HeadLossy = append(t.RawTemplates.HeadLossy, lossyHeadValue{field: "HeadStray", value: line})
+	}
+	t.HeadStray = append(t.HeadStray, line)
 }
