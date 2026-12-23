@@ -65,7 +65,7 @@ func (s *Store) withLock(fn func() error) (err error) {
 			reason = "timeout"
 		}
 		log.Error("store.lock.error", "path", path, "reason", reason)
-		return fmt.Errorf("store: lock: %w", err)
+		return fmt.Errorf("store: %w", err)
 	}
 	log.Debug("store.lock.acquired", "path", path)
 	defer func() {

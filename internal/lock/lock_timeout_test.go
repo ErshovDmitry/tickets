@@ -191,12 +191,11 @@ func TestCheckCurrent(t *testing.T) {
 	}
 }
 
-// TestTryAcquireSwapMapsToErrLocked (plan test 4): TryAcquire must map a
-// detected inode swap to ErrLocked, never to a success or a hard error.
-// The open→check window cannot be raced deterministically from a test,
-// so the branch is driven through tryAcquireFile — the exact body
-// TryAcquire runs — with the swap applied where the race would hit.
-func TestTryAcquireSwapMapsToErrLocked(t *testing.T) {
+// TestTryAcquireSwapReportsErrLockSwap: a detected inode swap must be
+// reported as ErrLockSwap (fail-closed), never ErrLocked or success. The
+// branch is driven through tryAcquireFile with the swap applied in the
+// open→check window.
+func TestTryAcquireSwapReportsErrLockSwap(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("rm of an open file is impossible on windows; scenario unreachable")
 	}
@@ -221,8 +220,8 @@ func TestTryAcquireSwapMapsToErrLocked(t *testing.T) {
 	if lk != nil {
 		t.Error("tryAcquireFile returned non-nil Locker on swap")
 	}
-	if !errors.Is(err, ErrLocked) {
-		t.Errorf("err = %v, want ErrLocked", err)
+	if !errors.Is(err, ErrLockSwap) || errors.Is(err, ErrLocked) {
+		t.Errorf("err = %v, want ErrLockSwap and not ErrLocked", err)
 	}
 }
 

@@ -142,6 +142,49 @@ func (l *Locker) stopProgress() {
 	})
 }
 
+// WHY: acquireTry is a var, not a direct tryAcquire call, so tests can inject
+// a transient or permanent ErrLockSwap without racing a real inode
+// replacement; only sequential tests may override it.
+var acquireTry = tryAcquire
+
+// WHY: the swap retry window opens on the first observed ErrLockSwap and never
+// moves, so holder progress can neither extend nor mask it. It bounds retries
+// only while a swap is the last observed failure: ordinary contention
+// (ErrLocked) neither extends nor resets the window, but it also must not cut
+// the waiter's main deadline short.
+type swapRetry struct {
+	err      error
+	deadline time.Time
+	lastSwap bool
+}
+
+func (r *swapRetry) noteSwap(err error) {
+	if r.err == nil {
+		r.deadline = time.Now().Add(swapBudget)
+	}
+	r.err = err
+	r.lastSwap = true
+}
+
+func (r *swapRetry) noteLocked() {
+	r.lastSwap = false
+}
+
+func (r *swapRetry) exhausted() bool {
+	return r.lastSwap && !time.Now().Before(r.deadline)
+}
+
+func acquireOnce(path string, timeout time.Duration) (*Locker, error) {
+	lk, err := acquireTry(path)
+	if err == nil {
+		return lk, nil
+	}
+	if errors.Is(err, ErrLocked) {
+		return nil, stillHeld(path, timeout)
+	}
+	return nil, err
+}
+
 // AcquireLocked is the Locker-returning form of AcquireTimeout: it spins
 // on non-blocking attempts until the lock is granted or the deadline
 // passes, sleeping at most pollInterval between attempts. The first
@@ -154,32 +197,37 @@ func (l *Locker) stopProgress() {
 // in total (T-0226). A lock held by a non-heartbeating peer (an older
 // binary, or one stuck before the heartbeat starts) therefore still
 // expires on the plain timeout.
+//
+// WHY: a detected swap (ErrLockSwap) is retried within a swapBudget-sized
+// window counted from the first swap. The window applies only while a swap is
+// the LAST observed failure: ordinary contention (ErrLocked) neither extends
+// nor resets it, but it also never shortens the waiter's main deadline, so a
+// single transient swap cannot cut a legitimate wait short. Once the window is
+// exhausted on a swap, or the main deadline expires while a swap is the last
+// observed failure, the ErrLockSwap error is returned as is — never converted
+// into ErrLocked and never masked by a progress extension.
 func AcquireLocked(path string, timeout time.Duration) (*Locker, error) {
 	if timeout <= 0 {
-		// Single-attempt mode: never sleep, never retry.
-		lk, err := tryAcquire(path)
-		if err == nil {
-			return lk, nil
-		}
-		if errors.Is(err, ErrLocked) {
-			return nil, stillHeld(path, timeout)
-		}
-		return nil, err
+		return acquireOnce(path, timeout)
 	}
 	now := time.Now()
 	deadline := now.Add(timeout)
 	patienceCap := now.Add(time.Duration(progressCapFactor) * timeout)
 	var last *progressMark
+	var swaps swapRetry
 	for attempt := 0; ; attempt++ {
+		if swaps.exhausted() {
+			return nil, swaps.err
+		}
 		if attempt > 0 {
 			d := time.Until(deadline)
 			if d <= 0 {
+				if swaps.lastSwap && swaps.err != nil {
+					return nil, swaps.err
+				}
 				return nil, stillHeld(path, timeout)
 			}
-			if d > pollInterval {
-				d = pollInterval
-			}
-			time.Sleep(d)
+			time.Sleep(min(d, pollInterval))
 		}
 		if cur, err := statProgress(path); err == nil {
 			if last != nil && cur.progressed(last) {
@@ -192,12 +240,17 @@ func AcquireLocked(path string, timeout time.Duration) (*Locker, error) {
 			}
 			last = cur
 		}
-		lk, err := tryAcquire(path)
+		lk, err := acquireTry(path)
 		if err == nil {
 			return lk, nil
+		}
+		if errors.Is(err, ErrLockSwap) {
+			swaps.noteSwap(err)
+			continue
 		}
 		if !errors.Is(err, ErrLocked) {
 			return nil, err
 		}
+		swaps.noteLocked()
 	}
 }

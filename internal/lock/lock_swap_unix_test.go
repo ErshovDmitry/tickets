@@ -3,43 +3,50 @@
 package lock
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
-// TestAcquireSwapRetriesGivesUpAfterMaxSwapRetries pins the swap-retry
-// bound of acquireVia: every open hands back an fd whose file is then
-// unlinked and recreated under the same path, so checkCurrent reports a
-// swap on every iteration. The hook fails the test as soon as the loop
-// asks for one open more than maxSwapRetries, so a broken bound (inverted
-// counter or a strict ">" comparison) fails fast instead of spinning.
-func TestAcquireSwapRetriesGivesUpAfterMaxSwapRetries(t *testing.T) {
+func stubSwapClock(t *testing.T, jitter func(int64) int64) (sleeps *[]time.Duration) {
+	t.Helper()
+	now := time.Unix(1000, 0)
+	recorded := []time.Duration{}
+	swapNow = func() time.Time { return now }
+	swapSleep = func(d time.Duration) { recorded = append(recorded, d); now = now.Add(d) }
+	swapJitter = jitter
+	t.Cleanup(func() { swapNow, swapSleep, swapJitter = time.Now, time.Sleep, defaultSwapJitter })
+	return &recorded
+}
+
+func replaceLockPath(p string) error {
+	if err := os.Remove(p); err != nil {
+		return err
+	}
+	return os.WriteFile(p, nil, 0o600)
+}
+
+func TestAcquireSwapRetriesGivesUpAfterSwapBudget(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".lock")
+	sleeps := stubSwapClock(t, func(n int64) int64 { return n / 2 })
 	calls := 0
 
 	open := func(p string) (*os.File, error) {
 		calls++
-		if calls > maxSwapRetries {
-			t.Fatalf("open called %d times, want at most %d (swap retry bound not enforced)", calls, maxSwapRetries)
-		}
-		if p != path {
-			t.Fatalf("open path = %q, want %q", p, path)
+		if calls > 1000 {
+			t.Fatalf("open called %d times: swap budget bound not enforced", calls)
 		}
 		f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
-			t.Fatalf("open lock file: %v", err)
+			return nil, err
 		}
-		// Unlink and recreate the file so f keeps guarding an unlinked
-		// inode: checkCurrent must then report a swap.
-		if err := os.Remove(p); err != nil {
+		if err := replaceLockPath(p); err != nil {
 			_ = f.Close()
-			t.Fatalf("remove lock file: %v", err)
-		}
-		if err := os.WriteFile(p, nil, 0o600); err != nil {
-			_ = f.Close()
-			t.Fatalf("recreate lock file: %v", err)
+			t.Fatalf("replace lock file: %v", err)
 		}
 		return f, nil
 	}
@@ -49,12 +56,27 @@ func TestAcquireSwapRetriesGivesUpAfterMaxSwapRetries(t *testing.T) {
 	if lk != nil {
 		t.Errorf("acquireVia returned Locker %v, want nil", lk)
 	}
-	want := fmt.Sprintf("lock: %s: lock file keeps being replaced; gave up after %d attempts", path, maxSwapRetries)
-	if err == nil || err.Error() != want {
-		t.Fatalf("acquireVia error = %v, want %q", err, want)
+	if !errors.Is(err, ErrLockSwap) || errors.Is(err, ErrLocked) {
+		t.Fatalf("acquireVia error = %v, want ErrLockSwap and not ErrLocked", err)
 	}
-	if calls != maxSwapRetries {
-		t.Errorf("open calls = %d, want %d", calls, maxSwapRetries)
+	if !strings.Contains(err.Error(), "lock file keeps being replaced") || !strings.Contains(err.Error(), path) {
+		t.Errorf("error %q lacks swap text or path", err)
+	}
+	if want := fmt.Sprintf("gave up after %d attempts", calls); !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q lacks %q", err, want)
+	}
+	if calls <= 1 || calls > 100 || len(*sleeps) != calls-1 {
+		t.Errorf("open calls = %d, sleeps = %d; want bounded >1 and sleeps = calls-1", calls, len(*sleeps))
+	}
+	var total time.Duration
+	for attempt, d := range *sleeps {
+		total += d
+		if maxDelay := min(swapMaxDelay, swapBaseDelay<<attempt); d < 0 || d > maxDelay {
+			t.Errorf("sleep[%d] = %s, want in [0, %s]", attempt, d, maxDelay)
+		}
+	}
+	if total != swapBudget {
+		t.Errorf("total sleep = %s, want %s (budget)", total, swapBudget)
 	}
 }
 
