@@ -80,6 +80,7 @@ Environment variables (`TICKETS_DIR`, `TICKET_WHO`, `TICKET_LANG`, `TICKET_LOCK_
 ### Title input
 
 - A whitespace-only title, a leading `-` or a control character — C0 (0x00–0x1F except TAB), DEL (0x7F), C1 (0x80–0x9F) or invalid UTF-8 — is refused (exit 1) with no ticket file created, each with its own localized message: "ticket: title must not be empty", "ticket: title must not start with '-'" or "ticket: title contains control characters (0x00–0x1F except TAB, DEL 0x7F, or C1 0x80–0x9F) or invalid UTF-8" respectively. TAB and multi-byte UTF-8 (emoji, Cyrillic) are allowed. `edit --title` applies the same rule with the same messages.
+- The `-P` project name (and the project line in the ticket header) must not contain C0 control characters other than TAB, DEL, C1 or invalid UTF-8: otherwise `new` refuses (exit 1) with no ticket file created, using the same message as `edit --project` ("ticket: edit value must not contain a line break or control characters").
 
 ### Details input (`-d`)
 
