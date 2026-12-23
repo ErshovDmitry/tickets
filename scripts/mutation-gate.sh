@@ -14,7 +14,10 @@ set -euo pipefail
 # WHY: keep numeric parsing and regex character classes independent of caller locale.
 export LC_ALL=C LANG=C
 
-readonly GREMLINS_VERSION="v0.6.0"
+# WHY: gremlins v0.6.0 --diff keys diff files repo-relative (internal/paths/x.go)
+# but matches token positions package-relative (x.go), skipping all mutants in
+# subpackages; v0.10.1 matches them. v0.10.1 needs Go >= 1.27 (GOTOOLCHAIN=local).
+readonly GREMLINS_VERSION="v0.10.1"
 readonly GREMLINS_MODULE="github.com/go-gremlins/gremlins"
 readonly GREMLINS_PKG="${GREMLINS_MODULE}/cmd/gremlins"
 readonly INSTALL_CMD="go install ${GREMLINS_PKG}@${GREMLINS_VERSION}"
@@ -103,30 +106,26 @@ json_int() {
   printf '%s\n' "${out}"
 }
 
-# WHY: RS="{" yields one JSON object body per record, so scalar mutation fields
-# are matched without depending on whitespace or field order inside an object.
+# WHY: gremlins v0.10 JSON has package-relative file_name and puts literal braces
+# into original/mutated source strings, so brace-splitting awk drops fields; parse
+# real JSON and prefix file_name with the package directory.
 lived_mutations() {
-  awk '
-    function str_field(text, key,    rest, q) {
-      rest = substr(text, index(text, "\"" key "\"") + length(key) + 2)
-      sub(/^[ \t\r\n]*:[ \t\r\n]*"/, "", rest)
-      q = index(rest, "\"")
-      return q > 0 ? substr(rest, 1, q - 1) : ""
-    }
-    function num_field(text, key,    rest) {
-      rest = substr(text, index(text, "\"" key "\"") + length(key) + 2)
-      sub(/^[ \t\r\n]*:[ \t\r\n]*/, "", rest)
-      sub(/[^0-9].*$/, "", rest)
-      return rest
-    }
-    BEGIN { RS = "{" }
-    {
-      if (index($0, "\"file_name\"") > 0) file = str_field($0, "file_name")
-      if (str_field($0, "status") == "LIVED") {
-        printf "%s:%s  %s  %s\n", file, num_field($0, "line"), str_field($0, "type"), str_field($0, "status")
-      }
-    }
-  ' "$1"
+  python3 - "$1" "$2" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    report = json.load(fh)
+pkg_dir = sys.argv[2]
+prefix = "" if pkg_dir == "." else pkg_dir + "/"
+for entry in report.get("files", []):
+    name = entry.get("file_name", "")
+    if prefix and not name.startswith(prefix):
+        name = prefix + name
+    for mut in entry.get("mutations", []):
+        if mut.get("status") == "LIVED":
+            print(f"{name}:{mut['line']}  {mut['type']}  LIVED")
+PY
 }
 
 base=""
@@ -246,7 +245,8 @@ for i in "${!dirs[@]}"; do
   tot_not_viable=$((tot_not_viable + not_viable))
   pkg_lines+=("${dir}: killed=${killed} lived=${lived} not_covered=${not_covered}")
   if [ "${lived}" -gt 0 ]; then
-    lived_mutations "${report}" >>"${lived_file}"
+    lived_mutations "${report}" "${dir}" >>"${lived_file}" ||
+      die "cannot parse LIVED mutants from ${report} (python3 required)" 4
   fi
 done
 
