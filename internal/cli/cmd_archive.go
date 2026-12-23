@@ -83,6 +83,12 @@ func archiveAll(st *store.Store, who string, lang domain.Lang, stdout, stderr io
 // returns sentinels and typed errors that this function renders with the
 // single «ticket: » prefix.
 func archiveError(stderr io.Writer, lang domain.Lang, numArg string, err error) int {
+	// WHY: `journalErr != nil` is deliberate — gremlins mutates != here (Lived: 0),
+	// whereas the idiomatic `_, ok :=` form yields Runnable: 0.
+	if journalErr, _ := errors.AsType[*store.ErrInvalidJournalInput](err); journalErr != nil {
+		fmt.Fprintln(stderr, domain.ErrJournalNewline(lang))
+		return exitError
+	}
 	var notClosed *store.NotClosedError
 	var collision *store.CollisionError
 	var amb *store.AmbiguousNumberError

@@ -41,8 +41,8 @@ func TestEditCTLAndNonUTF8Refused(t *testing.T) {
 		{"project ESC", []string{"edit", "1", "--project", "p\x1b[5;1mBLINK\x1b[0m"}, wantEditField},
 		{"project C1 NEL", []string{"edit", "1", "--project", "p\u0085x"}, wantEditField},
 		{"project invalid UTF-8", []string{"edit", "1", "--project", "p\x9bx"}, wantEditField},
-		{"title C1 NEL", []string{"edit", "1", "--title", "t\u0085x"}, wantEditField},
-		{"title invalid UTF-8", []string{"edit", "1", "--title", "t\x9bx"}, wantEditField},
+		{"title C1 NEL", []string{"edit", "1", "--title", "t\u0085x"}, domain.ErrTitleCTL(domain.LangRU)},
+		{"title invalid UTF-8", []string{"edit", "1", "--title", "t\x9bx"}, domain.ErrTitleCTL(domain.LangRU)},
 		{"title ESC still CTL", []string{"edit", "1", "--title", "t\x1b[5mx"}, domain.ErrTitleCTL(domain.LangRU)},
 	}
 	for _, tc := range cases {

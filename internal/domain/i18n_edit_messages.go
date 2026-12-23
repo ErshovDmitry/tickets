@@ -18,10 +18,10 @@ func ErrEditUnknownFlag(lang Lang, flagArg string) string {
 }
 
 // ErrEditFieldNewline returns the localized rejection for an edited
-// title/project value carrying CR or LF (T-0187): the journal is
-// line-oriented, and an embedded newline would forge a journal entry.
-// Unlike `set`'s ErrJournalNewline (comment/who only), this one names
-// the edited metadata fields.
+// project value or journal-bound field value carrying a line break,
+// control characters (C0 except TAB, DEL, C1) or invalid UTF-8 (T-0187,
+// widened by T-0019; title uses ErrTitleCTL since T-0021). Unlike `set`'s
+// ErrJournalNewline (comment/who only), this one names the edit context.
 func ErrEditFieldNewline(lang Lang) string {
 	return getDict(lang).errEditFieldNewline
 }

@@ -184,8 +184,8 @@ func TestNewWhoFlagAllowsPrintableInput(t *testing.T) {
 }
 
 // TestJournalCTLUnchangedElsewhere pins the blast radius of T-0010: only the
-// journal-bound inputs moved. The title keeps the T-0075 rule (C0+DEL refused,
-// TAB and emoji allowed) and the comment payload stays a body write.
+// journal-bound inputs moved then. The title now follows the same journal-safe
+// rule (T-0021) and the comment payload stays a body write.
 func TestJournalCTLUnchangedElsewhere(t *testing.T) {
 	t.Run("title C0 and DEL refused", func(t *testing.T) {
 		for _, in := range journalCTLInputs[:4] {
@@ -198,16 +198,13 @@ func TestJournalCTLUnchangedElsewhere(t *testing.T) {
 		}
 	})
 
-	t.Run("title C1 byte still accepted", func(t *testing.T) {
-		// WHY: the title rule is domain.ContainsCTL, which walks runes; a raw C1
-		// byte is invalid UTF-8 and decodes to U+FFFD, so T-0075 never saw it.
-		// Widening the title contract is a separate ticket — this wave only
-		// pins that its behaviour did not move.
-		dir, _ := seededStore(t)
+	t.Run("title raw C1 byte refused since T-0021", func(t *testing.T) {
+		dir, before := seededStore(t)
 		code, _, stderr := runCLI(t, []string{"new", "x\x9by"}, map[string]string{"TICKETS_DIR": dir})
-		if code != 0 {
-			t.Fatalf("code = %d, stderr %q; want 0 (unchanged title contract)", code, stderr)
+		if code != 1 || stderr != domain.ErrTitleCTL(domain.LangRU)+"\n" {
+			t.Fatalf("code = %d, stderr %q; want 1 with ErrTitleCTL", code, stderr)
 		}
+		assertStoreUntouched(t, dir, before)
 	})
 
 	t.Run("comment payload unchanged", func(t *testing.T) {

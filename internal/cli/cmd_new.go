@@ -53,9 +53,9 @@ func cmdNew(st *store.Store, args []string, who, project string, lang domain.Lan
 		fmt.Fprintln(stderr, domain.ErrTitleEmpty(lang))
 		return exitError
 	}
-	// T-0075: C0 CTL (except TAB) + DEL corrupt the H1/terminal — reject;
-	// CR/LF are covered (supersedes the T-0044 ContainsAny check).
-	if domain.ContainsCTL(f.title) {
+	// T-0075 widened by T-0021: reject everything JournalUnsafe refuses (C0
+	// except TAB, DEL, C1, invalid UTF-8) with the single ErrTitleCTL message.
+	if store.JournalUnsafe(f.title) {
 		fmt.Fprintln(stderr, domain.ErrTitleCTL(lang))
 		return exitError
 	}
