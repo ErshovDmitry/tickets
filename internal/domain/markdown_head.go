@@ -164,12 +164,34 @@ func (t *Ticket) noteHeadValue(field, value string) {
 	}
 }
 
+// WHY: a line the meta grammar rejected can still be a broken Created line
+// (T-0017); match dict Created prefixes like tryMetaDict plus EN forms.
+func isCreatedMetaCandidate(line string) bool {
+	if strings.HasPrefix(line, "- Created: ") || strings.HasPrefix(line, "- Created (") {
+		return true
+	}
+	for _, entry := range allDicts {
+		prefix := entry.d.createdFmt[:strings.Index(entry.d.createdFmt, "%s")]
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // WHY: Render joins HeadStray with LF, so a stray line keeping a CR after
 // trimEOL (e.g. "## Orphan head\r\r\n") would lose that CR on the next
 // Parse; record it like a head value and let Render refuse (T-0015).
 func (t *Ticket) noteHeadStray(line string) {
 	if strings.ContainsAny(line, "\r\n") {
 		t.RawTemplates.HeadLossy = append(t.RawTemplates.HeadLossy, lossyHeadValue{field: "HeadStray", value: line})
+	}
+	// WHY: Render always emits its own Created meta line and anchors
+	// HeadStray after the meta block, so a rejected Created-like stray line
+	// cannot be re-emitted byte-identically; record it and let Render refuse
+	// before losing bytes (T-0017).
+	if isCreatedMetaCandidate(line) {
+		t.RawTemplates.HeadMalformed = append(t.RawTemplates.HeadMalformed, lossyHeadValue{field: "Created", value: line})
 	}
 	t.HeadStray = append(t.HeadStray, line)
 }

@@ -100,6 +100,12 @@ type rawTemplates struct {
 	// bytes are kept here and Render refuses the ticket even after the
 	// caller overwrites the field (T-0009).
 	HeadLossy []lossyHeadValue
+
+	// WHY: a stray Created-like line the meta grammar rejected cannot be
+	// re-emitted in place (Render prints its own dict Created line and
+	// anchors HeadStray after the meta block), so Render refuses the
+	// rewrite instead of losing the original bytes (T-0017).
+	HeadMalformed []lossyHeadValue
 }
 
 type lossyHeadValue struct {
