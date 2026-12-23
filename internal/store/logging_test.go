@@ -126,7 +126,10 @@ func TestStoreLogging_LockFileReplaced_UnixOnly(t *testing.T) {
 		t.Skip("Windows cannot unlink an open lock file")
 	}
 	s, _, rec := newLoggingStore(t)
-	mustFail(t, s.withLock(func() error { return os.Remove(s.lockPath()) }))
+	must(t, s.withLock(func() error { return os.Remove(s.lockPath()) }))
+	if !s.LockRaced() {
+		t.Fatal("LockRaced() = false after lock file removal")
+	}
 	checkLog(t, rec, acq(s), entry{slog.LevelError, "store.lock.error", kv("path", s.lockPath(), "reason", "swapped")}, rel(s))
 }
 func TestStoreLogging_NumberRetry(t *testing.T) {

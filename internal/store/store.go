@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"ticket/internal/domain"
 )
@@ -62,8 +63,7 @@ func journalDupWarnings(name string, tk *domain.Ticket) []ParseWarning {
 
 // Store is the per-directory handle. It is normally built by New (writable)
 // or NewReadOnly; the zero value has no directory and cannot serve ticket
-// operations. Logger is the exception: it is explicitly nil- and zero-value
-// safe and never returns nil.
+// operations. Logger and LockRaced are nil- and zero-value safe.
 type Store struct {
 	// Dir is the absolute path to the tickets directory.
 	Dir string
@@ -81,6 +81,10 @@ type Store struct {
 	// every ticket the Store rewrites (T-0263); empty (the default)
 	// disables stamping, so unit tests render the pre-T-0263 bytes.
 	toolVersion string
+
+	// WHY: a post-hoc lock swap after a committed mutation is a sticky fact
+	// read outside withLock, possibly concurrently (T-0012).
+	lockRaced atomic.Bool
 }
 
 // Option configures a Store built by New or NewReadOnly.
@@ -124,6 +128,15 @@ func (s *Store) Logger() *slog.Logger {
 		return s.logger
 	}
 	return slog.New(slog.DiscardHandler)
+}
+
+// WHY: LockRaced reports whether any successful mutation on this Store lost
+// post-hoc lock identity (T-0012); it is sticky for the Store lifetime (never
+// reset by later clean or failed mutations), false for nil receivers,
+// read-only Stores and failed fn calls, and safe to call concurrently with
+// mutations.
+func (s *Store) LockRaced() bool {
+	return s != nil && s.lockRaced.Load()
 }
 
 // validateDir checks that dir is a non-empty path to an existing
