@@ -159,6 +159,8 @@ func (s *Store) editLocked(n int, opts EditOptions, who string) ([]ParseWarning,
 				At:      at,
 			}
 		}
+		// WHY: index loop and second-pass check are deliberate — gremlins mutates `<` and `++`
+		// here (Killed: 3, Lived: 0), whereas a range loop yields Runnable: 0.
 		for i := 0; i < len(entries); i++ {
 			comment := entries[i].Comment
 			if JournalUnsafe(comment) {
