@@ -228,6 +228,7 @@ type dict struct {
 	storesMigrateApplied       string // 2 %s: file count, backup path
 	errMigrateLegacy           string // 1 %s: legacy store path
 	errMigrateApply            string // 2 %s: stage, detail
+	errMigrateConfigDirUnsafe  string // 1 %s: the refused config path
 	warnLockRaced              string // no placeholders
 }
 

@@ -26,6 +26,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -135,6 +136,13 @@ func cmdStoresMigrate(lang domain.Lang, args []string, stdout, stderr io.Writer)
 	if len(files) == 0 {
 		fmt.Fprintln(stdout, domain.StoresMigrateNothing(lang))
 		return exitOK
+	}
+	if yes {
+		// WHY: a file or dangling symlink at cfgDir/gen fails buildMigratePlan's OpenRoot before applyMigrate runs; refuse on --yes before scanning the target.
+		cfgDir := filepath.Dir(gen)
+		if code, ok := checkMigrateDirsSafe(lang, stderr, cfgDir, gen, filepath.Join(cfgDir, "backups")); !ok {
+			return code
+		}
 	}
 	plan, err := buildMigratePlan(gen, files)
 	if err != nil {

@@ -149,5 +149,6 @@
   "storesMigrateApplied": "ticket: перенесено файлов: %s; старый стор сохранён в %s",
   "errMigrateLegacy": "ticket: не удалось прочитать старый стор %s",
   "errMigrateApply": "ticket: сбой переноса (%s): %s",
+  "errMigrateConfigDirUnsafe": "ticket: каталог конфига %s — симлинк или файл; перенос запрещён",
   "warnLockRaced": "ticket: предупреждение: файл блокировки был подменён во время удержания — изменение применено; проверьте результат"
 }

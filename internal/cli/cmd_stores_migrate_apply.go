@@ -23,6 +23,7 @@ import (
 
 	"ticket/internal/domain"
 	"ticket/internal/lock"
+	"ticket/internal/paths"
 )
 
 // applyMigrate performs the second pass. The first pass compared the stores
@@ -33,6 +34,9 @@ import (
 func applyMigrate(lang domain.Lang, leg, gen string, plan migratePlan, stdout, stderr io.Writer) int {
 	cfgDir := filepath.Dir(gen)
 	bakParent := filepath.Join(cfgDir, "backups")
+	if code, ok := checkMigrateDirsSafe(lang, stderr, cfgDir, gen, bakParent); !ok {
+		return code
+	}
 	if err := ensureMigrateDirs(cfgDir, gen, bakParent); err != nil {
 		return migrateFail(lang, stderr, stagePrepare, err.Error())
 	}
@@ -115,6 +119,23 @@ func failMigrateBackup(lang domain.Lang, err error, stderr io.Writer) int {
 		return migrateFail(lang, stderr, stagePostCommit, post.Error())
 	}
 	return migrateFail(lang, stderr, stageBackup, err.Error())
+}
+
+// checkMigrateDirsSafe refuses a symlink or a regular file at any of the three
+// migration directories before ensureMigrateDirs creates or chmods anything:
+// IsRealDir answers (false, nil) for an absent path, which MkdirAll may create.
+func checkMigrateDirsSafe(lang domain.Lang, stderr io.Writer, dirs ...string) (int, bool) {
+	for _, dir := range dirs {
+		_, err := paths.IsRealDir(dir)
+		switch {
+		case errors.Is(err, paths.ErrNotRealDir):
+			fmt.Fprintln(stderr, domain.ErrMigrateConfigDirUnsafe(lang, dir))
+			return exitError, false
+		case err != nil:
+			return migrateFail(lang, stderr, stagePrepare, err.Error()), false
+		}
+	}
+	return exitOK, true
 }
 
 // ensureMigrateDirs creates the config directory, the target store and the

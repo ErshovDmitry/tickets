@@ -152,6 +152,7 @@ func dictFromJSON(dj dictJSON, headers [5]string) *dict {
 		storesMigrateApplied:          dj.StoresMigrateApplied,
 		errMigrateLegacy:              dj.ErrMigrateLegacy,
 		errMigrateApply:               dj.ErrMigrateApply,
+		errMigrateConfigDirUnsafe:     dj.ErrMigrateConfigDirUnsafe,
 		warnLockRaced:                 dj.WarnLockRaced,
 	}
 }

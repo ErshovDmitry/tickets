@@ -177,6 +177,7 @@ type dictJSON struct {
 	StoresMigrateApplied       string `json:"storesMigrateApplied"`
 	ErrMigrateLegacy           string `json:"errMigrateLegacy"`
 	ErrMigrateApply            string `json:"errMigrateApply"`
+	ErrMigrateConfigDirUnsafe  string `json:"errMigrateConfigDirUnsafe"`
 	WarnLockRaced              string `json:"warnLockRaced"`
 }
 
