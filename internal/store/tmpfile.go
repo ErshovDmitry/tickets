@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"ticket/internal/domain"
@@ -27,7 +28,27 @@ var (
 	removeFile = os.Remove
 	removeTmp  = os.Remove
 	nanoNow    = func() int64 { return time.Now().UnixNano() }
+	tmpStamp   = nextTmpStamp
 )
+
+var tmpStampLast atomic.Int64
+
+// WHY: coarse clocks (e.g. Windows ~15.6 ms tick) repeat UnixNano within one
+// process, turning O_EXCL retries into guaranteed ErrCollision; CAS keeps the
+// stamp strictly increasing across calls and goroutines. The name format is
+// unchanged so tmpCreatorPID still parses the pid out of it.
+func nextTmpStamp() int64 {
+	for {
+		prev := tmpStampLast.Load()
+		next := nanoNow()
+		if next <= prev {
+			next = prev + 1
+		}
+		if tmpStampLast.CompareAndSwap(prev, next) {
+			return next
+		}
+	}
+}
 
 // MaxTmpAttempts caps writeTmp's O_EXCL name-collision retries (§5).
 const MaxTmpAttempts = 5
@@ -64,7 +85,7 @@ func scrubFile(cause error, f *os.File, path string) error {
 func (s *Store) writeTmp(n int, next domain.Status, body []byte, dir string) (string, error) {
 	var lastErr error
 	for attempt := 0; attempt < MaxTmpAttempts; attempt++ {
-		tmpName := fmt.Sprintf(".T-%04d-%s.%d-%d.md.tmp", n, next, os.Getpid(), nanoNow())
+		tmpName := fmt.Sprintf(".T-%04d-%s.%d-%d.md.tmp", n, next, os.Getpid(), tmpStamp())
 		tmpPath := filepath.Join(dir, tmpName)
 		tf, terr := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, tmpFilePerm)
 		if terr != nil {

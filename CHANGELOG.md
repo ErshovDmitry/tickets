@@ -19,6 +19,8 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Fixed
 
+- `writeTmp` `.tmp` names are unique within a process even on coarse clocks (monotonic stamp instead of a raw `UnixNano`) (T-0028).
+
 ## [2.3.0] - 2026-12-23
 
 ### Added
