@@ -7,11 +7,45 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Added
 
-- Ticket files now record the `ticket` version that wrote them last: an optional meta line `- Tool: ticket v2.2.0` (Russian locale: `- Tool (Инструмент): ticket v2.2.0`) after `- Project:`. `ticket new` always writes it; `set`, `edit`, `comment`, `section set`, `archive` and `delete` update it whenever they rewrite the file, while `list`, `show` and `show --json` leave the file untouched and `recover` does not render it; a dev build writes `ticket dev`. The slot is optional — a file without it stays valid and canonical, `normalize` adds or updates it only in the files it rewrites anyway, and `normalize --dry-run` reports nothing for a store without it. An older binary keeps the line but moves it below the meta block on the next rewrite, with an extra blank line; `ticket normalize` from a new build restores the layout. The slot is documented in `docs/usage.md`, `docs/ru/usage.md`, both READMEs and the shipped `ticket-cli` skill (T-0263).
-
 ### Changed
 
 ### Fixed
+
+## [2.3.0] - 2026-12-23
+
+### Added
+
+- Ticket files now record the `ticket` version that wrote them last: an optional meta line `- Tool: ticket v2.2.0` (Russian locale: `- Tool (Инструмент): ticket v2.2.0`) after `- Project:`. `ticket new` always writes it; `set`, `edit`, `comment`, `section set`, `archive` and `delete` update it whenever they rewrite the file, while `list`, `show` and `show --json` leave the file untouched and `recover` does not render it; a dev build writes `ticket dev`. The slot is optional — a file without it stays valid and canonical, `normalize` adds or updates it only in the files it rewrites anyway, and `normalize --dry-run` reports nothing for a store without it. An older binary keeps the line but moves it below the meta block on the next rewrite, with an extra blank line; `ticket normalize` from a new build restores the layout. The slot is documented in `docs/usage.md`, `docs/ru/usage.md`, both READMEs and the shipped `ticket-cli` skill (T-0263).
+
+- A mutation that was applied while the store's `.lock` file was replaced now prints one localized warning to stderr on Unix — `ticket: warning: the lock file was replaced while held — the change was applied; verify the result` (Russian: `ticket: предупреждение: файл блокировки был подменён во время удержания — изменение применено; проверьте результат`). The exit code stays 0 and stdout is byte-identical to an uneventful run; only a mutating command that took the lock can print it, read-only commands never take the lock, and it cannot appear on Windows, where an open lock file cannot be unlinked (T-0012).
+
+- Every ticket source is probed before it is opened (`store.SourceReadable`, fail-closed): an unreadable file in the main store, `archive/` or `deleted/` is skipped with a `not-readable` parse warning instead of being read as a ticket, and a failure of the probe itself counts as unreadable. Unix asks for the effective UID/GID with `faccessat(..., R_OK, AT_EACCESS)`; Windows evaluates the file DACL (T-0001).
+
+- CI runs the whole suite under the Go race detector: a new `Race` job (`ubuntu-latest`, `go test -race ./...`) in `.github/workflows/ci.yml`, documented in `docs/development.md` and `docs/ru/development.md` (T-0005).
+
+- Parser fuzz targets with a pinned regression corpus, and the executable blocks of `docs/scenarios.md` and `docs/ru/scenarios.md` now run as an autotest (T-0005).
+
+### Changed
+
+- The store scan considers only `*.md` entries whose name starts with `T-`. Every other visible file — an agent's backup, an index database and its sidecars, a stray archive — is skipped silently, and the "unexpected non-.md extension" warning is gone: a foreign file in the store no longer warns on every read and never blocks `archive` or `normalize`. A ticket-named non-regular entry (symlink, FIFO, device) still warns as `not-regular-file` and is never scanned as a ticket (T-0001).
+
+- Path resolution lets a store marker win over foreign entries: a directory holding `.lock`, an `archive/` directory or a parsable ticket file name is a tickets directory even when it also contains visible foreign files; only a directory with foreign entries and no marker is rejected (T-0001).
+
+- A mutation that was applied is never reported as failed because the lock file was replaced while it was held: `withLock` returns success once the change is on disk, and `Store.LockRaced()` records the swap for the warning above (T-0012).
+
+- Every `.tmp` file is created owner-only (`0600`, `O_CREATE|O_EXCL`), and orphaned `.tmp` files — only names carrying both the `.T-` prefix and the `.md.tmp` suffix, so a foreign `.tmp` is never removed — are swept when a store is opened (T-0013).
+
+- Docs and skill: `docs/mutation-testing.md` is the English mirror of the Russian mutation-testing guide (T-0005); `docs/scenarios.md` and its Russian mirror state the Linux/XDG condition under which their blocks execute (T-0005); `docs/usage.md` and `docs/ru/usage.md` describe the lock-swap warning (T-0012); `docs/configuration.md` and `docs/ru/configuration.md` describe the symlinked-config refusal (T-0011); the shipped `ticket-cli` skill v1.42 states the warning in its Context section and in every silence claim (T-0029); `AGENTS.md` is no longer tracked in the repository (T-0008).
+
+### Fixed
+
+- Rewrites of head values the file format cannot represent byte-for-byte are refused instead of silently losing bytes; the `Created` timestamp slot is recorded as head-lossy (T-0009).
+
+- Journal inputs — author and comment — reject C0/C1 control characters and DEL on every path, including the author passed to `ticket new -w`, which previously bypassed the check (T-0010).
+
+- A symlinked configuration directory is refused before the project registry is written: the `Lstat`/`IsRealDir` check runs before `MkdirAll`, before the lock is taken and before the temp-file + rename, so a symlink never gets a `ticket.json` written through it (T-0011).
+
+- The orphan `.tmp` sweep no longer trusts a stale process probe on Windows: liveness is decided with `OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject`, so a finished writer is reported as gone and a live one as alive (T-0013, T-0027).
 
 ## [2.2.0] - 2026-12-01
 
