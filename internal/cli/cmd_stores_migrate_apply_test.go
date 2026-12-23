@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"ticket/internal/domain"
 )
 
 // migUnitSandbox points the config home at a fresh directory and returns the
@@ -262,5 +264,21 @@ func TestMoveLegacyCrossDeviceRefusesMismatch(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(leg, "T-0001-open.md")); err != nil {
 		t.Errorf("the legacy ticket was removed without a verified backup: %v", err)
+	}
+}
+
+func TestApplyMigrateRefusesLstatFailureBeforeWrites(t *testing.T) {
+	_, leg, _ := migUnitSandbox(t)
+	badCfg := filepath.Join(t.TempDir(), "broken") + "\x00"
+	var stdout, stderr strings.Builder
+	code := applyMigrate(domain.LangEN, leg, filepath.Join(badCfg, "tickets"), migratePlan{}, &stdout, &stderr)
+	if code != exitError {
+		t.Fatalf("applyMigrate with an Lstat failure = %d, want %d; stderr: %q", code, exitError, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "migration failed (prepare):") {
+		t.Errorf("stderr = %q, want a prepare-stage failure", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want empty", stdout.String())
 	}
 }

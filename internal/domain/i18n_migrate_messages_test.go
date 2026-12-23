@@ -47,6 +47,9 @@ func TestMigrateMessagesRender(t *testing.T) {
 		{"apply error", func(l Lang) string { return ErrMigrateApply(l, "publish", "boom") },
 			"ticket: migration failed (publish): boom",
 			"ticket: сбой переноса (publish): boom"},
+		{"config dir unsafe", func(l Lang) string { return ErrMigrateConfigDirUnsafe(l, "/home/u/.config/ticket") },
+			"ticket: config directory /home/u/.config/ticket is a symlink or a file; migration refused",
+			"ticket: каталог конфига /home/u/.config/ticket — симлинк или файл; перенос запрещён"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,6 +80,7 @@ func TestMigratePlaceholderCounts(t *testing.T) {
 		{"storesMigrateApplied", "%s", "storesMigrateApplied: expected 2 %s, got 1"},
 		{"errMigrateLegacy", "%s%s", "errMigrateLegacy: expected 1 %s, got 2"},
 		{"errMigrateApply", "%s", "errMigrateApply: expected 2 %s, got 1"},
+		{"errMigrateConfigDirUnsafe", "%s%s", "errMigrateConfigDirUnsafe: expected 1 %s, got 2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key, func(t *testing.T) {
@@ -103,7 +107,7 @@ func TestMigrateKeysNonEmpty(t *testing.T) {
 		"warnLegacyStoreFound", "storesMigrateNothing", "storesMigratePlanLine",
 		"storesMigratePlanSummary", "storesMigrateConflictLine",
 		"storesMigrateConflictAbort", "storesMigrateApplied", "errMigrateLegacy",
-		"errMigrateApply",
+		"errMigrateApply", "errMigrateConfigDirUnsafe",
 	} {
 		t.Run(key, func(t *testing.T) {
 			dj := validDict(t)

@@ -149,5 +149,6 @@
   "storesMigrateApplied": "ticket: migrated %s file(s); the legacy store is archived at %s",
   "errMigrateLegacy": "ticket: cannot read the legacy store %s",
   "errMigrateApply": "ticket: migration failed (%s): %s",
+  "errMigrateConfigDirUnsafe": "ticket: config directory %s is a symlink or a file; migration refused",
   "warnLockRaced": "ticket: warning: the lock file was replaced while held — the change was applied; verify the result"
 }

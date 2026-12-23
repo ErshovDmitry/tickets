@@ -26,6 +26,7 @@ var (
 	getStoresMigrateApplied       = func(dj dictJSON) string { return dj.StoresMigrateApplied }
 	getErrMigrateLegacy           = func(dj dictJSON) string { return dj.ErrMigrateLegacy }
 	getErrMigrateApply            = func(dj dictJSON) string { return dj.ErrMigrateApply }
+	getErrMigrateConfigDirUnsafe  = func(dj dictJSON) string { return dj.ErrMigrateConfigDirUnsafe }
 )
 
 // WarnLegacyStoreFound returns the stderr hint naming the pre-T-0249 store.
@@ -81,6 +82,12 @@ func ErrMigrateApply(lang Lang, stage, detail string) string {
 	return fmt.Sprintf(getDict(lang).errMigrateApply, stage, detail)
 }
 
+// ErrMigrateConfigDirUnsafe returns the localized refusal when a migration
+// directory (config dir, target store or backup parent) is a symlink or a file.
+func ErrMigrateConfigDirUnsafe(lang Lang, path string) string {
+	return fmt.Sprintf(getDict(lang).errMigrateConfigDirUnsafe, path)
+}
+
 // migrateDictRules is the ordered validation block for the legacy-store and
 // migration keys. It joins the validation table after every block that is
 // already there, so the existing entries keep their order and their
@@ -104,6 +111,8 @@ var migrateDictRules = []dictRule{
 	count("errMigrateLegacy", "s", 1, getErrMigrateLegacy),
 	nonEmpty("errMigrateApply", getErrMigrateApply),
 	count("errMigrateApply", "s", 2, getErrMigrateApply),
+	nonEmpty("errMigrateConfigDirUnsafe", getErrMigrateConfigDirUnsafe),
+	count("errMigrateConfigDirUnsafe", "s", 1, getErrMigrateConfigDirUnsafe),
 }
 
 // The block joins the validation table from a variable initializer (the
