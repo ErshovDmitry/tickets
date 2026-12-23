@@ -159,15 +159,21 @@ func (s *Store) editLocked(n int, opts EditOptions, who string) ([]ParseWarning,
 				At:      at,
 			}
 		}
+		for i := 0; i < len(entries); i++ {
+			comment := entries[i].Comment
+			if JournalUnsafe(comment) {
+				return nil, &ErrInvalidJournalInput{Field: "comment", Value: preview(comment)}
+			}
+		}
 		return entries, nil
 	}, "store.edit")
 	return warnings, err
 }
 
 // validateEditTitle checks an explicitly passed title: it must not be
-// empty/whitespace-only and must not carry a line break (a CR/LF would
-// escape the single-line H1 into the head zone). A nil option passes
-// through as absent.
+// empty/whitespace-only and must not carry journal-unsafe characters (a
+// CR/LF or control char would escape the single-line H1 or journal).
+// A nil option passes through as absent.
 func validateEditTitle(v *string) (string, error) {
 	if v == nil {
 		return "", nil
@@ -175,22 +181,23 @@ func validateEditTitle(v *string) (string, error) {
 	if strings.TrimSpace(*v) == "" {
 		return "", errors.New("store: edit title must not be empty")
 	}
-	if strings.ContainsAny(*v, "\r\n") {
-		return "", fmt.Errorf("store: edit title must not contain a line break: %q", preview(*v))
+	if JournalUnsafe(*v) {
+		return "", &ErrInvalidJournalInput{Field: "title", Value: preview(*v)}
 	}
 	return *v, nil
 }
 
 // validateEditProject checks an explicitly passed project value. A nil
 // value leaves the project unchanged; Edit does not support clearing the
-// project field. A non-nil value must be non-empty and must not carry a
-// line break, which would escape the single-line meta row.
+// project field. A non-nil value must be non-empty and must not carry
+// journal-unsafe characters, which would corrupt the single-line meta row
+// or journal comment.
 func validateEditProject(v *string) (string, error) {
 	if v == nil {
 		return "", nil
 	}
-	if strings.ContainsAny(*v, "\r\n") {
-		return "", fmt.Errorf("store: edit project must not contain a line break: %q", preview(*v))
+	if JournalUnsafe(*v) {
+		return "", &ErrInvalidJournalInput{Field: "project", Value: preview(*v)}
 	}
 	if strings.TrimSpace(*v) == "" {
 		return "", errors.New("store: edit project must not be empty")

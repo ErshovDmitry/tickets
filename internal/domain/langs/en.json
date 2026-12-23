@@ -58,7 +58,7 @@
   "errUpdateCheck": "ticket: update check failed: %v",
 
   "errEditUnknownFlag": "ticket: unknown flag for edit command: %s",
-  "errEditFieldNewline": "ticket: edit value must not contain a line break",
+  "errEditFieldNewline": "ticket: edit value must not contain a line break or control characters",
   "errEditAlreadyField": "ticket: ticket %d already has %s %q",
   "errProjectEmpty": "ticket: project must not be empty",
 

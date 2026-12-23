@@ -123,9 +123,10 @@ func parseEditFlags(args []string, lang domain.Lang, stderr io.Writer) (editFlag
 // title, project). Type/priority go through typeByName/priorityByName and
 // the shared invalid messages — never the raw Parse* errors. Title follows
 // the `new` rules (whitespace-only, CTL, dash-prefix); a whitespace-only
-// project gets its own message; CR/LF in the project value would forge a
-// journal line and gets the edit-specific newline error (title CR/LF is
-// already covered by the CTL rule, as in `new`).
+// project gets its own message; journal-unsafe characters in the project
+// value (or C1/invalid UTF-8 in the title) would corrupt the journal and
+// get the edit-specific newline/control error (title CR/LF is already
+// covered by the CTL rule, as in `new`).
 func validateEditFlags(f editFlags, lang domain.Lang, stderr io.Writer) (store.EditOptions, bool) {
 	var opts store.EditOptions
 	if f.typ != nil {
@@ -154,6 +155,10 @@ func validateEditFlags(f editFlags, lang domain.Lang, stderr io.Writer) (store.E
 			fmt.Fprintln(stderr, domain.ErrTitleCTL(lang))
 			return opts, false
 		}
+		if store.JournalUnsafe(title) {
+			fmt.Fprintln(stderr, domain.ErrEditFieldNewline(lang))
+			return opts, false
+		}
 		if strings.HasPrefix(title, "-") {
 			fmt.Fprintln(stderr, domain.ErrTitleStartsWithDash(lang))
 			return opts, false
@@ -166,7 +171,7 @@ func validateEditFlags(f editFlags, lang domain.Lang, stderr io.Writer) (store.E
 			fmt.Fprintln(stderr, domain.ErrProjectEmpty(lang))
 			return opts, false
 		}
-		if strings.ContainsAny(project, "\r\n") {
+		if store.JournalUnsafe(project) {
 			fmt.Fprintln(stderr, domain.ErrEditFieldNewline(lang))
 			return opts, false
 		}
@@ -180,6 +185,10 @@ func validateEditFlags(f editFlags, lang domain.Lang, stderr io.Writer) (store.E
 // refusal for an explicitly unchanged value (exit 1, no-op), the hinted
 // not-found report, or the generic store line.
 func editError(st *store.Store, stderr io.Writer, lang domain.Lang, numArg string, err error) int {
+	if _, ok := errors.AsType[*store.ErrInvalidJournalInput](err); ok {
+		fmt.Fprintln(stderr, domain.ErrEditFieldNewline(lang))
+		return exitError
+	}
 	var already *store.AlreadyFieldError
 	var amb *store.AmbiguousNumberError
 	switch {

@@ -58,7 +58,7 @@
   "errUpdateCheck": "ticket: не удалось проверить обновления: %v",
 
   "errEditUnknownFlag": "ticket: неизвестный флаг для команды edit: %s",
-  "errEditFieldNewline": "ticket: новое значение не может содержать перевод строки",
+  "errEditFieldNewline": "ticket: новое значение не может содержать перевод строки или управляющие символы",
   "errEditAlreadyField": "ticket: у тикета %d поле %s уже %q",
   "errProjectEmpty": "ticket: проект не может быть пустым",
 
