@@ -133,6 +133,7 @@
   "errRegistryProjectNotFound": "ticket: no such project in the registry: %s",
   "errRegistryNoFields": "ticket: ticket projects edit needs at least one of --path or --description",
   "errRegistryNoChange": "ticket: project %s: no fields changed",
+  "errRegistryConfigDirUnsafe": "ticket: config directory %s is a symlink or a file; registry write refused",
   "msgRegistryAdded": "ticket: project %s added (created %s, updated %s)",
   "msgRegistryUpdated": "ticket: project %s updated (created %s, updated %s)",
   "msgRegistryRemoved": "ticket: project %s removed",

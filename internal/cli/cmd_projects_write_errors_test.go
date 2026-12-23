@@ -203,8 +203,9 @@ func TestProjectsWriteRefusalsRU(t *testing.T) {
 // TestProjectsAddRefusesSymlinkedConfigDir pins T-0011 at the CLI boundary: a
 // symlink planted at os.UserConfigDir()/ticket used to redirect ticket.json
 // and its lock file into the link target and narrow that target's mode to
-// 0700. The write now refuses with exit 1 and the localized conflict line,
-// and the link target keeps both its content and its mode.
+// 0700. The write now refuses with exit 1 and the dedicated localized
+// config-directory refusal, and the link target keeps both its content and
+// its mode.
 func TestProjectsAddRefusesSymlinkedConfigDir(t *testing.T) {
 	root := regSandbox(t)
 	victim := filepath.Join(root, "victim")
@@ -227,8 +228,8 @@ func TestProjectsAddRefusesSymlinkedConfigDir(t *testing.T) {
 	for _, lang := range []struct {
 		code, want string
 	}{
-		{"en", "ticket: conflict: " + link},
-		{"ru", "ticket: Конфликт: " + link},
+		{"en", "ticket: config directory " + link + " is a symlink or a file; registry write refused"},
+		{"ru", "ticket: каталог конфига " + link + " — симлинк или файл; запись реестра запрещена"},
 	} {
 		code, stdout, stderr := runRegCLI(t, []string{
 			"projects", "add", "alpha", filepath.Join(root, "alpha"),
@@ -236,8 +237,8 @@ func TestProjectsAddRefusesSymlinkedConfigDir(t *testing.T) {
 		if code != 1 {
 			t.Fatalf("%s: code = %d, want 1 (stdout=%q stderr=%q)", lang.code, code, stdout, stderr)
 		}
-		if !strings.Contains(stderr, lang.want) {
-			t.Errorf("%s: stderr = %q, want %q", lang.code, stderr, lang.want)
+		if got := strings.TrimSuffix(stderr, "\n"); got != lang.want {
+			t.Errorf("%s: stderr line = %q, want %q", lang.code, got, lang.want)
 		}
 		if stdout != "" {
 			t.Errorf("%s: stdout = %q, want empty", lang.code, stdout)
@@ -263,5 +264,55 @@ func TestProjectsAddRefusesSymlinkedConfigDir(t *testing.T) {
 	}
 	if got := info.Mode().Perm(); got != 0o777 {
 		t.Errorf("link target mode = %o, want 777 (a refused write must not chmod it)", got)
+	}
+}
+
+// TestProjectsAddRefusesFileConfigDir covers the other ErrNotRealDir case:
+// a regular file where the config directory belongs gets the same refusal
+// line as a symlink and its bytes and mode stay untouched.
+func TestProjectsAddRefusesFileConfigDir(t *testing.T) {
+	root := regSandbox(t)
+	path := regTicketConfigDir(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("create the config parent: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("keep\n"), 0o600); err != nil {
+		t.Fatalf("write the file at the config dir path: %v", err)
+	}
+	for _, lang := range []struct {
+		code, want string
+	}{
+		{"en", "ticket: config directory " + path + " is a symlink or a file; registry write refused"},
+		{"ru", "ticket: каталог конфига " + path + " — симлинк или файл; запись реестра запрещена"},
+	} {
+		code, stdout, stderr := runRegCLI(t, []string{
+			"projects", "add", "alpha", filepath.Join(root, "alpha"),
+		}, map[string]string{"TICKET_LANG": lang.code})
+		if code != 1 {
+			t.Fatalf("%s: code = %d, want 1 (stdout=%q stderr=%q)", lang.code, code, stdout, stderr)
+		}
+		if got := strings.TrimSuffix(stderr, "\n"); got != lang.want {
+			t.Errorf("%s: stderr line = %q, want %q", lang.code, got, lang.want)
+		}
+		if stdout != "" {
+			t.Errorf("%s: stdout = %q, want empty", lang.code, stdout)
+		}
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the blocking file: %v", err)
+	}
+	if string(body) != "keep\n" {
+		t.Errorf("blocking file content = %q, want %q", body, "keep\n")
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatalf("lstat the blocking file: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("blocking file mode = %o, want 600", got)
 	}
 }

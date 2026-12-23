@@ -32,15 +32,15 @@ func projectsWriteFailure(lang domain.Lang, name string, stderr io.Writer, err e
 
 // projectsWriteError localizes a registry write failure. An unsafe config
 // directory — a symlink or a regular file where the directory belongs, refused
-// before any mutation (T-0011) — renders the localized conflict line naming
-// that path. A typed paths.RegistryError of the write kind names the config
-// path once and the bare errno (an *os.PathError is stripped, the
-// registryLoadError precedent); validation and read failures reuse the
-// read-path mapping, so a refused write reports exactly what a broken read
-// would.
+// before any mutation (T-0011) — renders the localized unsafe-config-directory
+// refusal naming that path (T-0022). A typed paths.RegistryError of the write
+// kind names the config path once and the bare errno (an *os.PathError is
+// stripped, the registryLoadError precedent); validation and read failures
+// reuse the read-path mapping, so a refused write reports exactly what a
+// broken read would.
 func projectsWriteError(lang domain.Lang, err error) string {
 	if re, ok := errors.AsType[*paths.RegistryError](err); ok && errors.Is(err, paths.ErrNotRealDir) {
-		return domain.ErrConflict(lang, re.Path)
+		return domain.ErrRegistryConfigDirUnsafe(lang, re.Path)
 	}
 	if errors.Is(err, paths.ErrRegistryWrite) {
 		if re, ok := errors.AsType[*paths.RegistryError](err); ok {

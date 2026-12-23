@@ -24,6 +24,7 @@ var (
 	getErrRegistryProjectNotFound = func(dj dictJSON) string { return dj.ErrRegistryProjectNotFound }
 	getErrRegistryNoFields        = func(dj dictJSON) string { return dj.ErrRegistryNoFields }
 	getErrRegistryNoChange        = func(dj dictJSON) string { return dj.ErrRegistryNoChange }
+	getErrRegistryConfigDirUnsafe = func(dj dictJSON) string { return dj.ErrRegistryConfigDirUnsafe }
 	getMsgRegistryAdded           = func(dj dictJSON) string { return dj.MsgRegistryAdded }
 	getMsgRegistryUpdated         = func(dj dictJSON) string { return dj.MsgRegistryUpdated }
 	getMsgRegistryRemoved         = func(dj dictJSON) string { return dj.MsgRegistryRemoved }
@@ -57,6 +58,12 @@ func ErrRegistryNoFields(lang Lang) string { return getDict(lang).errRegistryNoF
 // values equal the stored ones (the file is not touched).
 func ErrRegistryNoChange(lang Lang, name string) string {
 	return fmt.Sprintf(getDict(lang).errRegistryNoChange, name)
+}
+
+// ErrRegistryConfigDirUnsafe returns the localized refusal for a registry
+// write when the config directory path is a symlink or a regular file.
+func ErrRegistryConfigDirUnsafe(lang Lang, path string) string {
+	return fmt.Sprintf(getDict(lang).errRegistryConfigDirUnsafe, path)
 }
 
 // MsgRegistryAdded returns the localized success line of an add, with the
@@ -108,6 +115,8 @@ var registryWriteDictRules = []dictRule{
 	count("errRegistryNoFields", "s", 0, getErrRegistryNoFields),
 	nonEmpty("errRegistryNoChange", getErrRegistryNoChange),
 	count("errRegistryNoChange", "s", 1, getErrRegistryNoChange),
+	nonEmpty("errRegistryConfigDirUnsafe", getErrRegistryConfigDirUnsafe),
+	count("errRegistryConfigDirUnsafe", "s", 1, getErrRegistryConfigDirUnsafe),
 	nonEmpty("msgRegistryAdded", getMsgRegistryAdded),
 	count("msgRegistryAdded", "s", 3, getMsgRegistryAdded),
 	nonEmpty("msgRegistryUpdated", getMsgRegistryUpdated),
