@@ -1,6 +1,6 @@
 ---
 name: ticket-cli-reference
-version: "1.26"
+version: "1.27"
 created: 2026-09-04
 modified: 2026-12-23
 type: reference
@@ -118,7 +118,7 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       переписываются только файлы, байты которых отличаются от канонических: имя и статус не меняются,
       журнал не дополняется (отдельной журнальной строки о миграции нет);
       -P ограничивает прогон одним проектом (точное совпадение, регистр важен);
-      --dry-run печатает пути, которые были бы переписаны, и ничего не пишет;
+      --dry-run печатает пути, которые были бы переписаны, и не переписывает файлы тикетов (открытие стора всё равно удаляет осиротевшие .tmp завершившихся писателей);
       файлы, которые команда не берётся чинить, пропускаются с предупреждением (старые метки «- Статус:», неполные метаданные);
       удалённые тикеты тоже переписываются на месте (порядок обхода: main, затем archive, затем deleted)
   ticket update-check
@@ -189,3 +189,4 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
 | 2026-11-30 | T-0249: the help gained the `projects`/`stores` blocks, the `list` `--all-projects`/`--stores` flags, the `show --project` selector and the registry tier in the tickets-dir discovery line | Fence re-synced with `internal/cli/templates/usage.ru.txt` by the T-0249 code wave; verified byte-identical (version line excluded) to the actual `ticket help` of the build `2.1.0-4-g16c1915` (`diff` exit 0); `modified` refreshed | 1.22 |
 | 2026-12-01 | T-0255: the help gained the `projects add`/`projects edit`/`projects remove` blocks (the registry write commands with their audit records) | Fence re-synced with `internal/cli/templates/usage.ru.txt` by the T-0255 code wave; verified byte-identical (version line excluded) to the actual `ticket help` of the build `2.1.0-11-g91c73f0` (`diff` exit 0); `modified` refreshed | 1.23 |
 | 2026-12-01 | T-0256: the help gained the `stores migrate [--yes]` block (dry run by default, bare `--yes`, per-file plan rows, all-or-nothing conflict abort, `backups/legacy-tickets-<ts>` archive) | Fence re-synced with `internal/cli/templates/usage.ru.txt`; verified byte-identical (version line excluded) to the actual `ticket help` of the build `2.1.0-17-g557a083` (`diff` exit 0); `modified` refreshed | 1.24 |
+| 2026-12-23 | T-0026: `normalize --dry-run` help line claimed it performs no writes at all | Clarified to rewriting no ticket files while a store open still sweeps orphaned `.tmp` files of finished writers; re-synced with `internal/cli/templates/usage.ru.txt` | 1.27 |

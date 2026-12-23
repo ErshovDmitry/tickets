@@ -15,6 +15,8 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Changed
 
+- `ticket help` and the `ticket-cli` skill copies no longer claim that `normalize --dry-run` writes nothing: it rewrites no ticket files, while a store open still sweeps orphaned `.tmp` files of finished writers (T-0026)
+
 ### Fixed
 
 - `writeTmp` `.tmp` names are unique within a process even on coarse clocks (monotonic stamp instead of a raw `UnixNano`) (T-0028).
