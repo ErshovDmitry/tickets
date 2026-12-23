@@ -161,6 +161,7 @@ type dictJSON struct {
 	ErrRegistryProjectNotFound string `json:"errRegistryProjectNotFound"`
 	ErrRegistryNoFields        string `json:"errRegistryNoFields"`
 	ErrRegistryNoChange        string `json:"errRegistryNoChange"`
+	ErrRegistryConfigDirUnsafe string `json:"errRegistryConfigDirUnsafe"`
 	MsgRegistryAdded           string `json:"msgRegistryAdded"`
 	MsgRegistryUpdated         string `json:"msgRegistryUpdated"`
 	MsgRegistryRemoved         string `json:"msgRegistryRemoved"`

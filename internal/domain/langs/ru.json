@@ -133,6 +133,7 @@
   "errRegistryProjectNotFound": "ticket: такого проекта нет в реестре: %s",
   "errRegistryNoFields": "ticket: ticket projects edit требует хотя бы один из флагов --path или --description",
   "errRegistryNoChange": "ticket: проект %s: ни одно поле не изменилось",
+  "errRegistryConfigDirUnsafe": "ticket: каталог конфига %s — симлинк или файл; запись реестра запрещена",
   "msgRegistryAdded": "ticket: проект %s добавлен (создан %s, изменён %s)",
   "msgRegistryUpdated": "ticket: проект %s изменён (создан %s, изменён %s)",
   "msgRegistryRemoved": "ticket: проект %s удалён",

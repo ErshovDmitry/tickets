@@ -211,6 +211,7 @@ type dict struct {
 	errRegistryProjectNotFound string // 1 %s: the unknown project name
 	errRegistryNoFields        string // no placeholders
 	errRegistryNoChange        string // 1 %s: the unchanged project name
+	errRegistryConfigDirUnsafe string // 1 %s: the refused config path
 	msgRegistryAdded           string // 3 %s: name, created_at, updated_at
 	msgRegistryUpdated         string // 3 %s: name, created_at, updated_at
 	msgRegistryRemoved         string // 1 %s: the removed project name

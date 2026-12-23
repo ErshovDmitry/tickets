@@ -39,6 +39,9 @@ func TestRegistryWriteMessagesRender(t *testing.T) {
 		{"no change", func(l Lang) string { return ErrRegistryNoChange(l, "alpha") },
 			"ticket: project alpha: no fields changed",
 			"ticket: проект alpha: ни одно поле не изменилось"},
+		{"config dir unsafe", func(l Lang) string { return ErrRegistryConfigDirUnsafe(l, "/cfg/ticket") },
+			"ticket: config directory /cfg/ticket is a symlink or a file; registry write refused",
+			"ticket: каталог конфига /cfg/ticket — симлинк или файл; запись реестра запрещена"},
 		{"write failed", func(l Lang) string { return ErrRegistryWriteFailed(l, "/cfg/ticket.json", errStub{}) },
 			"ticket: cannot write registry /cfg/ticket.json: boom",
 			"ticket: не удалось записать реестр /cfg/ticket.json: boom"},
@@ -92,6 +95,8 @@ func TestRegistryWritePlaceholderCounts(t *testing.T) {
 		{"errRegistryProjectNotFound", "%s%s", "errRegistryProjectNotFound: expected 1 %s, got 2"},
 		{"errRegistryNoFields", "%s", "errRegistryNoFields: expected 0 %s, got 1"},
 		{"errRegistryNoChange", "%s%s", "errRegistryNoChange: expected 1 %s, got 2"},
+		{"errRegistryConfigDirUnsafe", "%s%s", "errRegistryConfigDirUnsafe: expected 1 %s, got 2"},
+		{"errRegistryConfigDirUnsafe", "plain", "errRegistryConfigDirUnsafe: expected 1 %s, got 0"},
 		{"msgRegistryAdded", "%s%s", "msgRegistryAdded: expected 3 %s, got 2"},
 		{"msgRegistryUpdated", "%s%s", "msgRegistryUpdated: expected 3 %s, got 2"},
 		{"msgRegistryRemoved", "%s%s", "msgRegistryRemoved: expected 1 %s, got 2"},
@@ -122,7 +127,7 @@ func TestRegistryWritePlaceholderCounts(t *testing.T) {
 func TestRegistryWriteKeysNonEmpty(t *testing.T) {
 	keys := []string{
 		"errRegistryReasonRequired", "errRegistryWriteFailed", "errRegistryProjectNotFound",
-		"errRegistryNoFields", "errRegistryNoChange", "msgRegistryAdded", "msgRegistryUpdated",
+		"errRegistryNoFields", "errRegistryNoChange", "errRegistryConfigDirUnsafe", "msgRegistryAdded", "msgRegistryUpdated",
 		"msgRegistryRemoved", "registryReasonDefault", "registryTimestampUnknown",
 	}
 	for _, key := range keys {

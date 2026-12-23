@@ -137,6 +137,7 @@ func dictFromJSON(dj dictJSON, headers [5]string) *dict {
 		errRegistryProjectNotFound:    dj.ErrRegistryProjectNotFound,
 		errRegistryNoFields:           dj.ErrRegistryNoFields,
 		errRegistryNoChange:           dj.ErrRegistryNoChange,
+		errRegistryConfigDirUnsafe:    dj.ErrRegistryConfigDirUnsafe,
 		msgRegistryAdded:              dj.MsgRegistryAdded,
 		msgRegistryUpdated:            dj.MsgRegistryUpdated,
 		msgRegistryRemoved:            dj.MsgRegistryRemoved,
