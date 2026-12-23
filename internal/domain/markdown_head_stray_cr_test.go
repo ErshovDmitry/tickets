@@ -36,6 +36,43 @@ func TestHeadStrayTrailingCRRefusesRender(t *testing.T) {
 	}
 }
 
+func TestHeadStrayTrailingCRRefusesRenderOtherPaths(t *testing.T) {
+	cases := []struct {
+		name   string
+		insert string
+		want   []string
+		value  string
+	}{
+		{"secHeadStrayContinuation", "## Orphan head\nbody\r\r\n", []string{"## Orphan head", "body\r"}, "body\r"},
+		{"secHeadBareLine", "noise\r\r\n", []string{"noise\r"}, "noise\r"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(ticketT0001,
+				"- Project (Проект): tickets\n\n## Summary (Кратко)",
+				"- Project (Проект): tickets\n\n"+tc.insert+"## Summary (Кратко)", 1)
+			tk, unknown, err := Parse([]byte(src))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if strings.Join(tk.HeadStray, "\x00") != strings.Join(tc.want, "\x00") {
+				t.Fatalf("HeadStray = %q, want %q", tk.HeadStray, tc.want)
+			}
+			out, rerr := Render(tk, unknown)
+			var refusal *UnrepresentableHeadValueError
+			if !errors.As(rerr, &refusal) {
+				t.Fatalf("Render accepted a HeadStray line with trailing CR: err = %v, %d bytes written", rerr, len(out))
+			}
+			if refusal.Field != "HeadStray" || refusal.Number != 1 || refusal.Value != tc.value {
+				t.Fatalf("refusal = {%d, %q, %q}, want {1, \"HeadStray\", %q}", refusal.Number, refusal.Field, refusal.Value, tc.value)
+			}
+			if out != nil {
+				t.Fatalf("Render refused but returned %d bytes", len(out))
+			}
+		})
+	}
+}
+
 func TestHeadStrayWithoutCRRoundTripsByteStable(t *testing.T) {
 	src := strings.Replace(ticketT0001,
 		"- Project (Проект): tickets\n\n## Summary (Кратко)",
@@ -47,6 +84,9 @@ func TestHeadStrayWithoutCRRoundTripsByteStable(t *testing.T) {
 	first, err := Render(tk, unknown)
 	if err != nil {
 		t.Fatalf("Render without CR refused: %v", err)
+	}
+	if !bytes.Contains(first, []byte("## Orphan head")) {
+		t.Fatalf("rendered output lost the HeadStray tail:\n%s", first)
 	}
 	tk2, unknown2, err := Parse(first)
 	if err != nil {
