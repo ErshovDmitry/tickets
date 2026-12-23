@@ -102,6 +102,7 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       -P limits the run to one project (exact match, case-sensitive);
       --dry-run prints the paths that would be rewritten and rewrites no ticket files (opening the store still sweeps orphaned .tmp files of finished writers);
       files the command will not fix are skipped with a warning (old "- Status:" labels, incomplete metadata);
+      if any file is skipped for incomplete metadata the run exits 1 (the other files are still normalized);
       deleted tickets are rewritten in place too (walk order: main, then archive, then deleted)
   ticket update-check
       newer release on GitHub? (explicit; never automatic); per-user cache (24 h), 1 h backoff; offline-safe: failure never blocks other commands

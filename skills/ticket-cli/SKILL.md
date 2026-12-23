@@ -1,9 +1,9 @@
 ---
 name: ticket-cli
-version: "1.45"
-verified_on: "2026-12-23"
+version: "1.46"
+verified_on: "2026-12-24"
 created: 2026-09-04
-modified: 2026-12-23
+modified: 2026-12-24
 type: guide
 tags: [ticket, tickets, t-nnnn, cli, task-tracker, dogfooding]
 description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/search/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores, projects add, projects edit, projects remove, registry audit, project registry, проекты, реестр проектов, аудит реестра. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
@@ -289,7 +289,7 @@ One-shot migration of legacy ticket files to the canonical markdown layout (the 
 
 `--dry-run` prints the paths that would be rewritten and rewrites no ticket files (it takes no lock and no write probe, but opening the store still sweeps orphaned `.tmp` files of finished writers — on a read-only `tickets/` directory it works as long as that cleanup does not get in the way). `-P` limits the run to one project (exact match against the ticket's own Project field, case-sensitive). Changed paths are printed one per line on stdout; warnings such as `ticket: T-0007-open.md: bash-era metadata labels, file left unchanged` go to stderr.
 
-Guarded — these files are skipped with a warning, never silently rewritten:
+Guarded — these files are skipped with a warning, never silently rewritten. If any file is skipped for incomplete metadata, the run still processes the rest of the batch and then exits `1` (also with `--dry-run`); bash-era label skips and parse warnings alone still exit `0`:
 
 - bash-era label lines (`- Статус:`, `- Приоритет:`, `- Создан:`, `- Проект:`; also with a leading indent, a `*`/`+` bullet and a space before the colon): the parser does not know them, so a rewrite would drop the line;
 - incomplete metadata (empty type/priority/project, blank title, zero created date): a rewrite would invent a value.
@@ -313,7 +313,7 @@ Explicit check for a newer release on GitHub — never automatic, never blocks o
 - `2` — ambiguous ticket number: the number belongs to several ticket files; the number and the conflicting files are printed to stderr. Duplicates inside `tickets/deleted/` follow the same split: `list` (any mode) warns and exits 0, `show` exits 2 with every conflicting path, and `set`/`edit`/`comment`/`section` refuse a deleted ticket with exit 1.
 - `3` — update available: the explicit `ticket update-check` found a newer release on GitHub.
 
-`ticket normalize` uses only `0` and `1`: it never reports an ambiguous number (both files are migrated and the duplicate is warned about) and never returns 2.
+`ticket normalize` uses only `0` and `1`: it never reports an ambiguous number (both files are migrated and the duplicate is warned about) and never returns 2. Exit `0` means no ticket was skipped for incomplete metadata; exit `1` also covers one or more incomplete-meta skips after the batch finishes (including `--dry-run`).
 
 `ticket edit` uses `0`/`1`/`2`: `0` — silent success (plus the lock-swap warning on stderr when it applies); `1` — a usage/validation error or an explicitly unchanged field (the whole operation is refused, nothing is written); `2` — ambiguous number (both conflicting absolute paths on stderr).
 
@@ -470,3 +470,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-12-23 | Drift after T-0019/T-0021: the `edit` validation sentence described only control characters in the title and CRLF in any value, omitting journal-unsafe characters in project and the distinct empty/dash messages | Corrected the `edit` validation sentence (invalid type/priority, whitespace-only title/project, leading dash in title and journal-unsafe characters — C0 except TAB, DEL, C1, invalid UTF-8 — in title and project are exit 1 without write; whitespace and leading dash have their own messages; `edit --title`/`edit --project` share the journal-unsafe rule); help texts and `reference.md` unchanged; version bumped to 1.43 | 1.43 |
 | 2026-12-23 | T-0001: `ticket search` (B1/B2) was undocumented | Added the `search` section (syntax, AND matching over 7 sections, filters, plain/JSON formats, limit/truncation, exit codes); resynced `reference.md` with the RU template (the `ticket search` block) and bumped it to 1.26; verified the `reference.md` fence against `ticket help` of this branch build (`diff` exit 0, version line replaced by the placeholder); version bumped to 1.44 | 1.44 |
 | 2026-12-23 | T-0026: `normalize --dry-run` prose claimed it performs no writes at all, ignoring the `.tmp` sweep on store open | Clarified that `--dry-run` rewrites no ticket files (no lock, no write probe), while opening the store still sweeps orphaned `.tmp` files of finished writers; `reference.md` fence re-synced with `internal/cli/templates/usage.ru.txt` (bumped to 1.27); version bumped to 1.45 | 1.45 |
+| 2026-12-24 | T-0018: `normalize` exited 0 even when the incomplete-meta guard skipped a ticket | Documented exit 1 after the whole batch (also with `--dry-run`) when a ticket is skipped for incomplete metadata, while bash-era skips and parse warnings alone stay exit 0; `reference.md` fence re-synced with `usage.ru.txt` (bumped to 1.28); verified against local build `./cmd/ticket` | 1.46 |
