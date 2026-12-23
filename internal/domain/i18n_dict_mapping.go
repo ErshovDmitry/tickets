@@ -154,5 +154,11 @@ func dictFromJSON(dj dictJSON, headers [5]string) *dict {
 		errMigrateApply:               dj.ErrMigrateApply,
 		errMigrateConfigDirUnsafe:     dj.ErrMigrateConfigDirUnsafe,
 		warnLockRaced:                 dj.WarnLockRaced,
+		errSearchNoTerms:              dj.ErrSearchNoTerms,
+		errSearchStatusInvalid:        dj.ErrSearchStatusInvalid,
+		errSearchWhereInvalid:         dj.ErrSearchWhereInvalid,
+		errSearchLimitInvalid:         dj.ErrSearchLimitInvalid,
+		searchNoMatches:               dj.SearchNoMatches,
+		searchTruncated:               dj.SearchTruncated,
 	}
 }
