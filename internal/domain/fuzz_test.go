@@ -88,6 +88,7 @@ func FuzzParseHeader(f *testing.F) {
 	f.Add([]byte(""))
 	f.Add([]byte("## Orphan head\norphan body\n- Status: open\n"))
 	f.Add([]byte("## Orphan head\r\r\n"))
+	f.Add([]byte("- Created (Создан): мусор\n"))
 	f.Add([]byte("# T-99999999999999999999 · BUG: overflow\n- Created (x): 2026-01-01 10:00 · by (y): who\n"))
 	f.Add([]byte("# \n\n\n- Tool: v1\n"))
 	f.Fuzz(func(t *testing.T, data []byte) {

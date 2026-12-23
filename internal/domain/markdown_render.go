@@ -23,6 +23,20 @@ func (e *UnrepresentableHeadValueError) Error() string {
 		e.Number, e.Field, escapeHeadValue(e.Value))
 }
 
+// WHY: a Created-prefixed stray line failed the meta grammar, so Render
+// cannot reproduce the source bytes and refuses the rewrite (T-0017).
+type DegenerateHeadMetaError struct {
+	Number int
+	Field  string
+	Line   string
+}
+
+func (e *DegenerateHeadMetaError) Error() string {
+	return fmt.Sprintf(
+		"domain: ticket file T-%04d-*.md: meta line %s is malformed (\"%s\"); refusing to rewrite",
+		e.Number, e.Field, escapeHeadValue(e.Line))
+}
+
 func escapeHeadValue(v string) string {
 	const maxLen = 64
 	if len(v) > maxLen {
@@ -62,6 +76,12 @@ func rejectUnrepresentableHead(t *Ticket) error {
 	if len(t.RawTemplates.HeadLossy) > 0 {
 		v := t.RawTemplates.HeadLossy[0]
 		return &UnrepresentableHeadValueError{Number: t.Number, Field: v.field, Value: v.value}
+	}
+	if len(t.RawTemplates.HeadMalformed) > 0 {
+		// WHY: checked after HeadLossy so CR/LF losses keep the C1 refusal;
+		// a malformed Created line is refused before any output byte (T-0017).
+		v := t.RawTemplates.HeadMalformed[0]
+		return &DegenerateHeadMetaError{Number: t.Number, Field: v.field, Line: v.value}
 	}
 	field, value, found := unrepresentableHeadField(t)
 	if !found {
