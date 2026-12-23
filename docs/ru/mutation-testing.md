@@ -2,7 +2,7 @@
 
 ## Установка
 
-Пин версии — `scripts/mutation.sh`: константы `GREMLINS_VERSION` и `INSTALL_CMD` там — единственный источник правды, поэтому номер версии в гайде намеренно не дублируется. Актуальные команды установки печатает сам скрипт:
+Пин версии объявлен в `GREMLINS_VERSION` каждого скрипта-раннера — `scripts/mutation.sh` и `scripts/mutation-gate.sh` — и оба сейчас пинят одну и ту же версию gremlins `v0.10.1` (синхронно, потому что `--diff` в v0.6.0 пропускал пути подпакетов). Константы `GREMLINS_VERSION` и `INSTALL_CMD` каждого скрипта — источник правды для этого скрипта, а команды установки ниже взяты из `./scripts/mutation.sh --help`:
 
 ```bash
 ./scripts/mutation.sh --help
@@ -28,12 +28,14 @@ Help печатает обе install-команды, собранные из `GR
 
 Коды: 0 — успех, 1 — ошибка, 2 — неверные аргументы; INT/TERM — 130/143. Дефолты: скоуп `internal/lock`, `--workers 2`, `--timeout-coefficient 20`.
 
+Для pull request есть также дифф-скоупный гейт `./scripts/mutation-gate.sh --base <rev>` (CI-джоба `Mutation`): он мутирует только пакеты с изменёнными прод-файлами Go и падает при выживших мутантах, неверных аргументах, ошибках окружения или когда для изменённого прод-кода не сгенерировалось ни одного мутанта (`NO-MUTANTS`, код 3 — не pass). Коды выхода и поведение в CI описаны в [development.md](development.md#мутационный-гейт).
+
 ## Сводка
 
-После прогона печатается блок `== Mutation summary ==` (`scripts/mutation.sh:250-260`); все числа берутся из JSON-отчёта gremlins.
+После прогона печатается блок `== Mutation summary ==` (`scripts/mutation.sh:252-262`); все числа берутся из JSON-отчёта gremlins.
 
 - `Total` = `Killed + Lived`. Это знаменатель Efficacy (`Killed / Total`), а не «все мутанты».
 - `Not covered`, `Timed out` и `Not viable` печатаются отдельными строками и в `Total` НЕ входят.
 - Сумма учтённых скриптом статусов: `Total + Not covered + Timed out + Not viable`. `SKIPPED` и `RUNNABLE`, которые gremlins тоже выдаёт, скрипт не считает.
-- `Timed out` — не отдельное поле JSON: скрипт считает вхождения статуса `"TIMED OUT"` в `files[].mutations[]` (статусы объявлены в gremlins `internal/report/report.go:106-123`).
-- Скриптовый `Total` ≠ `mutants_total` из JSON: `mutants_total = lived + killed + not_viable` (`internal/report/report.go:178`).
+- `Timed out` — не одно поле JSON: скрипт считает вхождения статусов `"TIMED OUT"` и `"RUN TIMED OUT"` в `files[].mutations[]` (gremlins v0.10 считает таймауты прогона отдельно от таймаутов мутантов; строки статусов объявлены в gremlins `internal/mutator/mutator.go`).
+- Скриптовый `Total` ≠ `mutants_total` из JSON: `mutants_total` считает все сгенерированные мутанты (`internal/report/report.go`), включая статусы, которые сводка не печатает, — `ERRORED` (`mutants_errored`) и `FLAKY` (`mutants_flaky`), а также `SKIPPED`/`RUNNABLE`. Поэтому `mutants_total = Total + Timed out + Not covered + Not viable` верно, только пока `SKIPPED`, `RUNNABLE`, `ERRORED` и `FLAKY` равны нулю (`internal/report/internal/structure.go`).

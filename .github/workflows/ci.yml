@@ -296,3 +296,43 @@ jobs:
 
       - name: Test with race detector
         run: go test -race ./...
+
+  # Mutation gate (T-0005): diff-scoped mutation testing over the production Go
+  # files changed by the PR. The gate itself lives in scripts/mutation-gate.sh;
+  # the gremlins version is read from its GREMLINS_VERSION constant.
+  mutation:
+    name: Mutation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # WHY: only pull_request carries a base commit to diff against.
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # WHY: merge-base with the PR base needs the full history.
+          fetch-depth: 0
+          # WHY: zizmor artipacked — no git credentials needed after checkout.
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          # WHY: gremlins v0.10.1 requires Go >= 1.27 to build; this job pins
+          # its own toolchain instead of go.mod (1.26).
+          go-version: '1.27.x'
+          # WHY: no cache write — a new cache-poisoning finding breaks the zizmor baseline.
+          cache: false
+
+      - name: Install gremlins (version from scripts/mutation-gate.sh)
+        run: |
+          ver=$(sed -n 's/^readonly GREMLINS_VERSION="\(.*\)"$/\1/p' scripts/mutation-gate.sh)
+          test -n "$ver"
+          GOBIN="$PWD/.cache/gobin" go install "github.com/go-gremlins/gremlins/cmd/gremlins@${ver}"
+
+      - name: Run mutation gate on the PR diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: ./scripts/mutation-gate.sh --base "$BASE_SHA"

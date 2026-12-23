@@ -76,6 +76,22 @@ go test -run=^$ -fuzz=FuzzParseVersion -fuzztime=60s ./internal/releasecheck
 
 `-run=^$` skips the ordinary tests, `-fuzz` selects exactly one target per package, `-fuzztime` bounds the run. A panic or a violated invariant is a finding in the production parser, and Go writes the minimal input to `testdata/fuzz/<FuzzName>/` by itself. Commit that file as a regression corpus entry and open a ticket carrying the input and the violated invariant: the entry keeps the suite red until the parser is fixed, and the invariant is never weakened to make it green.
 
+## Mutation gate
+
+`./scripts/mutation-gate.sh --base <rev>` is the diff-scoped mutation gate: from merge-base(`<rev>`, `HEAD`) to `HEAD` it finds production Go files changed with status AMCR (added, modified, copied, renamed; `*_test.go` excluded), and runs gremlins `unleash --diff <merge-base>` per changed package directory. It runs from the repository root on a clean working tree under the lock `.cache/mutation.lock` (shared with `scripts/mutation.sh`), looks up `gremlins` in `$GOBIN` or `./.cache/gobin` (never `PATH`) and verifies its build version against `GREMLINS_VERSION` before mutating anything. Surviving mutants are rolled back on every exit path.
+
+Exit codes:
+
+- `0` — PASS (mutants were generated and all were killed) or an explicit `SKIP` line when the diff has no production Go changes (SKIP means nothing was checked).
+- `1` — FAIL: surviving (`LIVED`) mutants; the script prints them as `file:line  mutator  LIVED`.
+- `2` — bad arguments: missing, duplicate or unresolvable `--base`, unknown or extra arguments.
+- `3` — NO-MUTANTS: production Go files changed, but gremlins generated 0 mutants. This is NOT a pass: gremlins v0.10.1 does not mutate constructs such as boolean assignments and unary `!`, so a clean diff can produce zero mutants and green tests alone would miss it.
+- `4` — environment or gremlins error: not the repo root, dirty tree, lock busy, missing/wrong binary, failed run or missing report.
+
+In CI the job `Mutation` (`.github/workflows/ci.yml`) runs only on `pull_request` (`if: github.event_name == 'pull_request'`, skipped on push, tag and dispatch) and passes `github.event.pull_request.base.sha` via the `BASE_SHA` env variable as `--base "$BASE_SHA"`. It checks out with `fetch-depth: 0` (merge-base needs full history), installs gremlins using the `GREMLINS_VERSION` read from `scripts/mutation-gate.sh` into `.cache/gobin` (ignored by git, so the tree stays clean) and uses Go `1.27.x` with build cache disabled.
+
+Both `scripts/mutation-gate.sh` and `scripts/mutation.sh` pin gremlins to `v0.10.1`. Why v0.10.1: gremlins v0.6.0 `--diff` keys diff files repo-relative (`internal/paths/x.go`) but matches token positions package-relative (`x.go`), so it silently skips mutants in subpackages; v0.10.1 fixes that matching. gremlins v0.10.1 itself requires Go >= 1.27 to build/run, whereas `go.mod` is still on Go 1.26 — build gremlins with a Go 1.27 toolchain. For the non-diff runner and report fields see [mutation-testing.md](mutation-testing.md).
+
 ## Agent worktrees
 
 Agent worktrees live outside `$TMPDIR` and outside the repository tree; on the dev machine the convention is `/nob/dmitry/.wt/<ticket>` (lowercase ticket id, e.g. `/nob/dmitry/.wt/t0200`), created from the repository root:
