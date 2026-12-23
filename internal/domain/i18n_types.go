@@ -227,6 +227,7 @@ type dict struct {
 	storesMigrateApplied       string // 2 %s: file count, backup path
 	errMigrateLegacy           string // 1 %s: legacy store path
 	errMigrateApply            string // 2 %s: stage, detail
+	warnLockRaced              string // no placeholders
 }
 
 // Init error classes returned (wrapped) by loadFromFS and stored by the

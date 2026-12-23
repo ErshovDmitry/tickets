@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"ticket/internal/domain"
 )
@@ -62,8 +63,7 @@ func journalDupWarnings(name string, tk *domain.Ticket) []ParseWarning {
 
 // Store is the per-directory handle. It is normally built by New (writable)
 // or NewReadOnly; the zero value has no directory and cannot serve ticket
-// operations. Logger is the exception: it is explicitly nil- and zero-value
-// safe and never returns nil.
+// operations. Logger and LockRaced are nil- and zero-value safe.
 type Store struct {
 	// Dir is the absolute path to the tickets directory.
 	Dir string
@@ -81,6 +81,10 @@ type Store struct {
 	// every ticket the Store rewrites (T-0263); empty (the default)
 	// disables stamping, so unit tests render the pre-T-0263 bytes.
 	toolVersion string
+
+	// WHY: a post-hoc lock swap after a committed mutation is a sticky fact
+	// read outside withLock, possibly concurrently (T-0012).
+	lockRaced atomic.Bool
 }
 
 // Option configures a Store built by New or NewReadOnly.
@@ -124,6 +128,15 @@ func (s *Store) Logger() *slog.Logger {
 		return s.logger
 	}
 	return slog.New(slog.DiscardHandler)
+}
+
+// WHY: LockRaced reports whether any successful mutation on this Store lost
+// post-hoc lock identity (T-0012); it is sticky for the Store lifetime (never
+// reset by later clean or failed mutations), false for nil receivers,
+// read-only Stores and failed fn calls, and safe to call concurrently with
+// mutations.
+func (s *Store) LockRaced() bool {
+	return s != nil && s.lockRaced.Load()
 }
 
 // validateDir checks that dir is a non-empty path to an existing
@@ -174,14 +187,20 @@ func newStoreWithOptions(dir string, readOnly bool, opts []Option) (*Store, erro
 	for _, opt := range opts {
 		opt(s)
 	}
+	// WHY: an orphaned .tmp is the store's own transient artefact, never
+	// ticket data, so clearing it on open is not a mutation of the store's
+	// content; the sweep is best-effort and never fails the open (T-0013).
+	s.sweepOrphanTmp()
 	return s, nil
 }
 
 // NewReadOnly validates the directory and returns a Store for read-only
 // commands (List, Find and friends) only: it skips the write probe, so
-// opening a directory never mutates it. Mutations (Create, SetStatus,
-// Archive, Delete) are rejected at runtime: withLock returns ErrReadOnly for a
-// read-only Store.
+// opening a directory never mutates a ticket. The one write an open may make
+// is the removal of orphaned .tmp files left by a dead writer
+// (sweepOrphanTmp) — a transient artefact of the store, never ticket data.
+// Mutations (Create, SetStatus, Archive, Delete) are rejected at runtime:
+// withLock returns ErrReadOnly for a read-only Store.
 func NewReadOnly(dir string, opts ...Option) (*Store, error) {
 	if err := validateDir(dir); err != nil {
 		return nil, err
@@ -202,6 +221,11 @@ func (s *Store) List() ([]domain.Ticket, []ParseWarning) {
 	}
 	var tickets []domain.Ticket
 	for _, e := range entries {
+		// WHY: probe before open, so a denied source is not-readable, not a read error with another cause.
+		if !SourceReadable(filepath.Join(s.Dir, e.Name)) {
+			warnings = append(warnings, ParseWarning{Name: e.Name, Err: errNotReadable, Reason: reasonNotReadable})
+			continue
+		}
 		tk, err := readTicketHeader(filepath.Join(s.Dir, e.Name), e.Number)
 		if err != nil {
 			warnings = append(warnings, ParseWarning{Name: e.Name, Err: err, Reason: reasonOf(err)})
@@ -245,6 +269,12 @@ func (s *Store) Find(n int) (domain.Ticket, error) {
 //     later error leaves the stamp in place.
 //   - Early-out errors (a nil ticket or a non-open status) leave t
 //     untouched.
+//   - A journal-unsafe author — t.Who, or the creation entry's
+//     Journal[0].Who that the creation line renders in preference — is
+//     rejected with *ErrInvalidJournalInput before the lock, any numbering
+//     attempt or any file creation (T-0010): the store owns the rule, since
+//     `new -w` sets the author after the CLI's pre-dispatch gate. No number
+//     is consumed and no .tmp is left behind.
 //   - A competing file with the same number detected after the write
 //     (T-0157) is *AmbiguousNumberError, testing true against
 //     ErrAmbiguousNumber. The created file is removed and t.Number holds
@@ -266,6 +296,14 @@ func (s *Store) Create(t *domain.Ticket) (int, error) {
 	}
 	if t.Status != domain.StatusOpen {
 		return 0, fmt.Errorf("store: Create requires status open, got %q", t.Status)
+	}
+	if err := validateJournalInput("", t.Who); err != nil {
+		return 0, err
+	}
+	if len(t.Journal) > 0 {
+		if err := validateJournalInput("", t.Journal[0].Who); err != nil {
+			return 0, err
+		}
 	}
 	var assigned int
 	err := s.withLock(func() error {

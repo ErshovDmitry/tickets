@@ -105,13 +105,13 @@ func assertWalkOrder(t *testing.T, stdout string, paths ...string) {
 }
 
 // TestNormalizeDeleted_WarningParity pins archive parity for a broken
-// file inside deleted/: the warning lands on stderr ("ticket: ..."), the
+// ticket name inside deleted/: the warning lands on stderr ("ticket: ..."), the
 // exit stays 0 and the fixable tickets still rewrite.
 func TestNormalizeDeleted_WarningParity(t *testing.T) {
 	dir := resolvedTempDir(t)
 	mainPath, _, deletedPath := seedThreeDirs(t, dir)
 	deletedDir := filepath.Dir(deletedPath)
-	garbage := filepath.Join(deletedDir, "garbage.md")
+	garbage := filepath.Join(deletedDir, "T-12-open.md")
 	if err := os.WriteFile(garbage, []byte("x"), 0o644); err != nil {
 		t.Fatalf("write garbage: %v", err)
 	}
@@ -120,8 +120,8 @@ func TestNormalizeDeleted_WarningParity(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("normalize --dry-run: code=%d stderr=%q", code, se)
 	}
-	if !strings.Contains(se, "garbage.md") {
-		t.Errorf("stderr = %q, want a warning naming garbage.md", se)
+	if !strings.Contains(se, "T-12-open.md") {
+		t.Errorf("stderr = %q, want a warning naming T-12-open.md", se)
 	}
 	if !strings.Contains(so, mainPath) {
 		t.Errorf("stdout = %q, want the fixable main path still listed", so)

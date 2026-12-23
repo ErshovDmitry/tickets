@@ -176,6 +176,7 @@ type dictJSON struct {
 	StoresMigrateApplied       string `json:"storesMigrateApplied"`
 	ErrMigrateLegacy           string `json:"errMigrateLegacy"`
 	ErrMigrateApply            string `json:"errMigrateApply"`
+	WarnLockRaced              string `json:"warnLockRaced"`
 }
 
 // loadDict parses JSON data into a dict, with validation.

@@ -49,11 +49,10 @@ func parseLockTimeout() time.Duration {
 // Read-only Stores (NewReadOnly) are rejected before the lock is taken,
 // so a rejected mutation never touches the directory.
 //
-// After a successful fn the lock is verified post-hoc (lock.Locker
-// StillValid): if the lock file was replaced while held, the operation
-// may have raced with another process and the returned error says so.
-// When fn itself fails the check is skipped — the operation's own error
-// takes precedence.
+// WHY: after a successful fn the mutation is already committed, so a lock
+// swap is logged and recorded on the Store rather than returned as an
+// error (T-0012). When fn itself fails the check is skipped — the
+// operation's own error takes precedence.
 func (s *Store) withLock(fn func() error) (err error) {
 	if s.readOnly {
 		return ErrReadOnly
@@ -83,7 +82,7 @@ func (s *Store) withLock(fn func() error) (err error) {
 	}
 	if serr := lk.StillValid(); serr != nil {
 		log.Error("store.lock.error", "path", path, "reason", "swapped")
-		return fmt.Errorf("store: lock: lock file replaced while held — operation may have raced: %w", serr)
+		s.lockRaced.Store(true)
 	}
 	return nil
 }

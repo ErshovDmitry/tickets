@@ -13,7 +13,7 @@ const (
 	reasonIOError        = "io-error"
 	reasonH1Mismatch     = "h1-mismatch"
 	reasonNotRegularFile = "not-regular-file"
-	reasonBadExtension   = "bad-extension"
+	reasonNotReadable    = "not-readable"
 	reasonBadName        = "bad-name"
 	reasonFileSwapped    = "file-swapped"
 	reasonEmptyFile      = "empty-file"
@@ -50,8 +50,8 @@ func reasonOf(err error) string {
 		return reasonEmptyFile
 	case errors.Is(err, errNotRegularFile):
 		return reasonNotRegularFile
-	case errors.Is(err, errBadExtension):
-		return reasonBadExtension
+	case errors.Is(err, errNotReadable):
+		return reasonNotReadable
 	}
 	if _, ok := errors.AsType[*h1MismatchError](err); ok {
 		return reasonH1Mismatch
@@ -88,3 +88,6 @@ func deletedReason(err error) string {
 	}
 	return reasonOf(err)
 }
+
+// WHY: fail-closed probe verdict — a denied source and any failure of the probe itself share one reason assigned before the open (acceptance 34).
+var errNotReadable = &parseErr{msg: "not readable"}

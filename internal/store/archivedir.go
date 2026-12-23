@@ -97,6 +97,11 @@ func (s *Store) ListArchive() ([]domain.Ticket, []ParseWarning) {
 	}
 	var tickets []domain.Ticket
 	for _, e := range entries {
+		// WHY: probe before open, so a denied archive source is not-readable, not a read error with another cause.
+		if !SourceReadable(filepath.Join(resolved, e.Name)) {
+			warnings = append(warnings, ParseWarning{Name: e.Name, Err: errNotReadable, Reason: reasonNotReadable})
+			continue
+		}
 		tk, err := readTicketHeader(filepath.Join(resolved, e.Name), e.Number)
 		if err != nil {
 			warnings = append(warnings, ParseWarning{Name: e.Name, Err: err, Reason: archiveReason(err)})

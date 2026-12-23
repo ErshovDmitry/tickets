@@ -95,6 +95,7 @@ Environment variables (`TICKETS_DIR`, `TICKET_WHO`, `TICKET_LANG`, `TICKET_LOCK_
 - ONE comment argument — it is a source, not a literal: `-` is stdin, `@<file>` is the content of that file, `@@name` is the file named `@name` (exactly one `@` is stripped, `@@` is not an escape). Any other single argument is used literally.
 - `@` alone as the ONE comment argument — an error (exit 1): the path after `@` is required. The diagnostics reuse the `-d` wording (they say "file details"), the same messages as for `new -d`.
 - The content is copied byte for byte, and exactly one trailing LF or CRLF is stripped — so a file written by `echo` (one final newline) is accepted. Any other CR or LF — a second trailing LF (`x\n\n`), a lone trailing CR (`x\r`), an embedded or multi-line break — is refused (exit 1): the ticket name, its bytes and the journal stay unchanged.
+- A control character in the journal comment or in `TICKET_WHO` — C0 (0x00–0x1F except TAB), DEL (0x7F), a C1 control (0x80–0x9F) or a malformed UTF-8 byte — is refused (exit 1) with the same guarantee: `show` prints the journal verbatim, so an ESC/OSC sequence would reach the reader's terminal. TAB and multi-byte UTF-8 (emoji, Cyrillic) stay allowed.
 - An empty file or empty stdin — an empty comment: a status change still works, but a same-status `set` fails as it does without a comment (exit 1).
 - ZERO comment arguments — the comment is empty (a same-status `set` without a comment is an error, as before).
 - TWO or more comment arguments — they are joined with a single space and used literally: no file is read and stdin is not touched, so a flag-like word (`-x`) stays literal.
@@ -208,7 +209,7 @@ Both commands write ticket text without touching the status or the metadata bull
 
 `ticket section set` REPLACES the whole body of an editable section. `<section>` is a canonical CLI token: `summary`, `details`, `user-comments`, `comments`, `journal`, plus the aliases `brief` (= `summary`) and `user_comments` (= `user-comments`); the name is case-insensitive, surrounding whitespace is trimmed, inner spaces are not normalised. Editable are `summary`, `details` and `comments`; protected are `user-comments` («Комментарии от пользователя») and `journal` («Журнал») — a protected or unknown name is refused (exit 1) with the editable list. An empty payload clears the section (an empty summary renders as the title).
 
-Exit codes for both commands: `0` — silent success, parse warnings go to stderr; `1` — usage, I/O, a protected section, an empty comment, a heading-guard refusal, a `tickets/deleted/` ticket or a missing ticket; `2` — ambiguous number, with every conflicting path on stderr.
+Exit codes for both commands: `0` — silent success, parse warnings go to stderr; `1` — usage, I/O, a protected section, an empty comment, a heading-guard refusal, a `tickets/deleted/` ticket or a missing ticket; `2` — ambiguous number, with every conflicting path on stderr. Exception to silent success: if `.lock` was replaced while held during a successful mutating command, one warning line is printed to stderr (exit code stays `0`, stdout is unchanged); on Windows this scenario is unreachable (`LockRaced()` is always `false`) and no warning is printed.
 
 ## Full command reference
 
@@ -376,7 +377,7 @@ ticket edit 7 --title "New title" --type ENH --priority high --project otherproj
 
 - Four fields only, long flags only, split form only: `--title <title>`, `--type BUG|OPS|TD|ENH`, `--priority low|normal|high`, `--project <project>`. The glued `--title=value` form is NOT recognised and there are no short flags. The number must come first; an unknown flag, a missing value or an extra positional argument is exit 1, and so is a call without any field.
 - Values are validated before anything is written: an invalid type or priority, a whitespace-only title or project, control characters or a leading dash in the title, and CRLF in any value (journal injection) are exit 1 with no write.
-- Every explicitly passed value that equals the current one rejects the WHOLE operation with exit 1 and writes nothing — even when the other fields would change. Success is silent: exit 0, nothing on stdout or stderr.
+- Every explicitly passed value that equals the current one rejects the WHOLE operation with exit 1 and writes nothing — even when the other fields would change. Success is silent: exit 0, nothing on stdout or stderr — unless `.lock` was replaced while held during the mutation, in which case one warning line goes to stderr with exit code still `0` and stdout unchanged (on Windows the scenario is unreachable, `LockRaced()` is always `false`, and no warning is printed).
 - Each changed field appends its own journal line `<field>: old → new` in the fixed order title, type, priority, project, under one timestamp and one author; the status transition of the line is the current status (From = To), so values containing parentheses round-trip.
 - Changing the title rewrites the H1; the Summary section is updated only when it was empty or still equal to the old title (the default) — a custom Summary is preserved.
 - Status and file name never change; an archived ticket is edited in place (no reopen, no move). `--project` rewrites only the metadata field — per-project directories do not exist, nothing is moved.
@@ -416,7 +417,7 @@ ticket recover 7 T-0007-done.md --yes     # the same without the question, for a
 Files in the pre-MD022 layout (the current format without the blank line before and after every header) are readable, but a plain `ticket set` used to rewrite them lazily and append a "status: X → X" journal line. `normalize` performs that rewrite once, without touching the journal:
 
 ```bash
-ticket normalize --dry-run      # print the paths that would be rewritten, write nothing
+ticket normalize --dry-run      # print the paths that would be rewritten, rewrite no ticket file
 ticket normalize                # rewrite them in place
 ```
 
@@ -424,8 +425,9 @@ ticket normalize                # rewrite them in place
 - The file name is authoritative (V19): a status line in the body that disagrees with the name is rendered to the name's status, silently and without a journal entry.
 - Two guards skip a file with a warning on stderr and leave it byte-identical: bash-era label lines the parser cannot reproduce (`- Статус:`, also indented or with a `*`/`+` bullet, and with a space before the colon), and incomplete metadata (empty type/priority/project, blank title, zero created date).
 - `-P <project>` limits the run to one project (exact, case-sensitive). Duplicate numbers are reported like `list` does, both files are migrated and the exit code stays 0 — `normalize` never returns 2.
-- Deleted tickets are normalised in place as well: the walk order is main → archive → deleted, an unreadable or invalid deleted file is skipped with the same warning an archived one gets, and the file name stays authoritative. `--dry-run` writes nothing, deleted files included.
+- Deleted tickets are normalised in place as well: the walk order is main → archive → deleted, an unreadable or invalid deleted file is skipped with the same warning an archived one gets, and the file name stays authoritative. `--dry-run` rewrites no ticket file, deleted files included.
 - `--dry-run` takes no lock and no write probe, so it also works on a read-only `tickets/` directory.
+- A store open is not entirely write-free: opening the store — read-only `list`, `show` and `normalize --dry-run` included — removes the orphaned `.tmp` files of writers that already finished. That is the only write a read-only mode makes, and ticket data is never touched.
 
 The body payload is still copied verbatim: `normalize` adds no markdown spacing inside `Details` (there is no `--prose` pass), so a hand-written list or `##` sub-heading keeps its MD032/MD022 findings; in a file whose layout is already canonical, `--dry-run` reports nothing to do. Block spacing inside the payload is written by `ticket new` only, at creation time.
 

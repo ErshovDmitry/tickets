@@ -19,12 +19,12 @@ import (
 // quoted path and the store-assigned reason.
 func TestWarnEventNamePinnedBytes(t *testing.T) {
 	dir := verboseFixture(t, "")
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "T-12-open.md"), []byte("stray"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	reason := listReasons(t, dir, false)["stray.txt"]
+	reason := listReasons(t, dir, false)["T-12-open.md"]
 	if reason == "" {
-		t.Fatalf("the store reported no warning for stray.txt")
+		t.Fatalf("the store reported no warning for T-12-open.md")
 	}
 
 	code, out, errb, logText := runWithLog(t, []string{"list"}, map[string]string{"TICKETS_DIR": dir})
@@ -39,7 +39,7 @@ func TestWarnEventNamePinnedBytes(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("warn records = %q, want exactly one (log %q)", got, logText)
 	}
-	if want := "ticket: warn: store.read.warning path=\"stray.txt\" reason=" + strconv.Quote(reason) + "\n"; got[0] != want {
+	if want := "ticket: warn: store.read.warning path=\"T-12-open.md\" reason=" + strconv.Quote(reason) + "\n"; got[0] != want {
 		t.Errorf("warn record = %q, want %q", got[0], want)
 	}
 }
