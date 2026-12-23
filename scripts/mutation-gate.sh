@@ -16,7 +16,7 @@ export LC_ALL=C LANG=C
 
 # WHY: gremlins v0.6.0 --diff keys diff files repo-relative (internal/paths/x.go)
 # but matches token positions package-relative (x.go), skipping all mutants in
-# subpackages; v0.10.1 matches them. v0.10.1 needs Go >= 1.27 (GOTOOLCHAIN=local).
+# subpackages; v0.10.1 matches them. v0.10.1 needs Go >= 1.27; the host build used GOTOOLCHAIN=local.
 readonly GREMLINS_VERSION="v0.10.1"
 readonly GREMLINS_MODULE="github.com/go-gremlins/gremlins"
 readonly GREMLINS_PKG="${GREMLINS_MODULE}/cmd/gremlins"
@@ -168,10 +168,13 @@ fi
 
 base_sha="$(git merge-base "${base}" HEAD 2>/dev/null)" ||
   die "cannot resolve merge base for --base ${base} and HEAD" 2
-[ -n "${base_sha}" ] || die "empty merge base for --base ${base}" 2
+if ! [[ "${base_sha}" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git rev-parse --verify --quiet "${base_sha}^{commit}" >/dev/null; then
+  die "cannot resolve merge base for --base ${base} and HEAD" 2
+fi
 
-mkdir -p "${CACHE_DIR}"
-exec 9>"${LOCK_FILE}"
+mkdir -p "${CACHE_DIR}" || die "cannot create cache directory ${CACHE_DIR}" 4
+exec 9>"${LOCK_FILE}" || die "cannot open lock file ${LOCK_FILE}" 4
 if ! flock -n 9; then
   die "another mutation run is in progress (${LOCK_FILE} is locked)" 4
 fi
@@ -193,12 +196,20 @@ if [ ! -x "${BIN}" ]; then
 fi
 
 mod_info="$(go version -m "${BIN}" 2>/dev/null || true)"
+if [ -z "${mod_info}" ]; then
+  die "cannot read build info from ${BIN} (is go installed and is ${BIN} a Go binary?)" 4
+fi
 bin_version="$(awk -v mod="${GREMLINS_MODULE}" '$1 == "mod" && $2 == mod { print $3; exit }' <<<"${mod_info}")"
 if [ "${bin_version}" != "${GREMLINS_VERSION}" ]; then
   die "gremlins binary at ${BIN} is not ${GREMLINS_MODULE} ${GREMLINS_VERSION}. Rebuild it: ${INSTALL_CMD}" 4
 fi
 
-mapfile -t files < <(git diff --name-only --diff-filter=AMCR "${base_sha}" HEAD -- '*.go' ':(exclude)*_test.go')
+files_out="$(git diff --name-only --diff-filter=AMCR "${base_sha}" HEAD -- '*.go' ':(exclude)*_test.go')" ||
+  die "git diff failed for ${base_sha}..HEAD" 4
+files=()
+if [ -n "${files_out}" ]; then
+  mapfile -t files <<<"${files_out}"
+fi
 if [ "${#files[@]}" -eq 0 ]; then
   printf 'mutation-gate: SKIP: no production Go changes in %s..HEAD\n' "${base_sha}"
   exit 0
@@ -211,7 +222,7 @@ while IFS= read -r dir; do
   fi
 done < <(for f in "${files[@]}"; do dirname -- "${f}"; done | sort -u)
 
-TMP_DIR="$(mktemp -d)"
+TMP_DIR="$(mktemp -d)" || die "cannot create temporary directory (check TMPDIR=${TMPDIR:-})" 4
 lived_file="${TMP_DIR}/lived.txt"
 : >"${lived_file}"
 
