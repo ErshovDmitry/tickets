@@ -1,12 +1,12 @@
 ---
 name: ticket-cli
-version: "1.43"
+version: "1.44"
 verified_on: "2026-12-23"
 created: 2026-09-04
 modified: 2026-12-23
 type: guide
 tags: [ticket, tickets, t-nnnn, cli, task-tracker, dogfooding]
-description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores, projects add, projects edit, projects remove, registry audit, project registry, проекты, реестр проектов, аудит реестра. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
+description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/search/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores, projects add, projects edit, projects remove, registry audit, project registry, проекты, реестр проектов, аудит реестра. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
 ---
 
 # ticket-cli
@@ -108,6 +108,20 @@ Default is `active` (= open + wip). `archive` lists tickets already moved into `
 Each of these flags takes the NEXT token as its value, even when that token looks like a status or another flag: `--type open` is an invalid type, not a status filter. An invalid or empty value is an error (exit 1) — `ticket list --type BUGX` prints `ticket: type must be one of: BUG OPS TD ENH` to stderr. No matches is NOT an error: the plain output prints `No tickets (active --type BUG).` and `--json` prints `[]`, both with exit code 0. `archive` selects the archive as the source and `deleted` selects `tickets/deleted/`; the status filter does not apply to either, but `--type`, `--priority` and `-P` do (AND).
 
 **Multi-store mode.** `--all-projects` lists the built-in general store first, then every registry project in JSON order; `--stores a,b` lists only the named stores (general and/or registry entries) in the given order — empty, repeated or unknown names are exit 1 before any output. The two flags are mutually exclusive, never repeat, REPLACE `-C`/`$TICKETS_DIR`/the scan (the current store is not added) and work from any cwd, even one where no store resolves. Every row carries the STORE column — the resolved store name (general / registry name / legacy basename), NOT the ticket's `Project` field; numbers are never globally sorted or deduplicated (the same `T-0001` in two stores is two rows). Filters apply per store with the usual semantics. `--json` with a scope flag is exit 1 (the six-field DTO is not extended); an unavailable store is a stderr warning and a skip (exit 0); duplicate/parse warnings get a `[store]` prefix. A single name (`--stores a`) is still multi-store mode.
+
+### `search`
+
+```text
+ticket search <term…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <project>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
+```
+
+Read-only (never takes the store lock) full-text search across the main directory, `archive/` and `deleted/` at once. Matching is a case-insensitive Unicode substring over seven sections (`title`, `summary`, `details`, `user-comments`, `comments`, `journal`, `meta`); every term must occur at least once (AND), though different terms may match in different sections.
+
+- `--where main|archive|deleted` restricts the locations and is repeatable (default: all three). `--type`/`--priority`/`-P`/`--status` filter by exact case-sensitive values and combine with the terms by AND; `--status` accepts `open|wip|done|closed` only; `-P` is a metadata filter, NEVER a store selector. Value flags keep the last value on repeat; a repeated `--json` is exit 1.
+- Plain output prints two lines per hit: a header formatted as `T-%04d  %-7s  %-7s  %s` (number, status, location, `TYPE: title`) and a four-space-indented line `[sections] snippet` (matched sections in canonical order plus the first matched line). Order is `main` → `archive` → `deleted`, then by number; the same number in different directories yields two hits (never deduplicated).
+- `--json` prints an array of 7-field objects (`number`, `status`, `location`, `type`, `title`, `sections`, `snippet`); empty result = `[]`.
+- `--limit N` caps the output (default 50, `0` = no limit; negative/non-integer is exit 1); truncation prints `ticket: showing N of M matches (--limit 0 shows all)` (RU: `ticket: показано N из M совпадений (--limit 0 — без лимита)`) on stderr with exit 0.
+- Exit codes: `0` on success including NO matches (plain prints `No matches.` / RU `Совпадений нет.`, `--json` prints `[]`); `1` on usage errors (no/blank terms `ticket: search requires at least one term`, invalid enum/`--where`/`--limit` values, missing flag value, unknown flag, repeated `--json`). Parse and duplicate warnings go to stderr with exit 0. Code `2` is never returned.
 
 ### `show`
 
@@ -454,3 +468,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-12-23 | The skill promised a silent success (exit 0, empty stdout/stderr) for `edit`, `comment` and `section set`, but T-0012 wave 2b makes a successful mutation print a lock-swap warning to stderr on Unix | Context gained the lock-swap rule (one localized stderr line, exit 0, stdout unchanged, Unix only, never on read-only commands) and all six silence claims now point to it; checked against a build of `cbd0bda` (`ticket version 2.2.0-21-gcbd0bda`) and against `reference.md` (fence diff 0) | 1.42 |
 | 2026-12-23 | The v1.40/1.41 text that only existed in the installed copy carried a markdownlint MD038 violation (a code span that ends with a space inside the backticks), which the repository lint gate rejects | Reworded to «`N.` plus a space»; full-repo markdownlint now reports 0 issues | 1.42 |
 | 2026-12-23 | Drift after T-0019/T-0021: the `edit` validation sentence described only control characters in the title and CRLF in any value, omitting journal-unsafe characters in project and the distinct empty/dash messages | Corrected the `edit` validation sentence (invalid type/priority, whitespace-only title/project, leading dash in title and journal-unsafe characters — C0 except TAB, DEL, C1, invalid UTF-8 — in title and project are exit 1 without write; whitespace and leading dash have their own messages; `edit --title`/`edit --project` share the journal-unsafe rule); help texts and `reference.md` unchanged; version bumped to 1.43 | 1.43 |
+| 2026-12-23 | T-0001: `ticket search` (B1/B2) was undocumented | Added the `search` section (syntax, AND matching over 7 sections, filters, plain/JSON formats, limit/truncation, exit codes); resynced `reference.md` with the RU template (the `ticket search` block) and bumped it to 1.26; verified the `reference.md` fence against `ticket help` of this branch build (`diff` exit 0, version line replaced by the placeholder); version bumped to 1.44 | 1.44 |

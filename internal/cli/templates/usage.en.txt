@@ -24,6 +24,14 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       the flags are mutually exclusive and never repeat; they REPLACE -C/$TICKETS_DIR/the upward scan, they do not add the current store;
       in multi-store mode every row carries the STORE column (the resolved store name, not the ticket's Project field); numbers are never sorted globally or deduplicated;
       --json cannot be combined with --all-projects/--stores (exit 1); an unavailable store is a stderr warning and a skip (exit 0)
+  ticket search <term…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <project>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
+      full-text search in the main directory, archive and deleted/;
+      matching is a case-insensitive substring over the title, summary, details, user-comments, comments, journal and metadata; every term must match (AND);
+      a hit prints the number, status, location, type, title, matched sections and the first matched line; hits are ordered main → archive → deleted, then by number;
+      --where restricts the locations (repeatable; default: all three); --type/--priority/-P/--status filter hits by AND;
+      --limit N caps the output (default 50, 0 = no limit); a truncated list prints "showing N of M matches" on stderr;
+      no matches is exit 0 (JSON prints []); usage errors are exit 1; parse warnings and duplicate numbers go to stderr;
+      --json outputs a JSON array (7 fields: number, status, location, type, title, sections, snippet); empty = []
   ticket show <number|filename> [--section <name>] [--json] [--project <name>]
       show a ticket (the archive and deleted/ are searched too); a duplicate number is exit 2 with every conflicting path
       --section prints only the section body without the header (empty or missing section: exit 0, empty stdout; unknown name: exit 1)

@@ -27,6 +27,11 @@ ticket list all -P otherproj   # filter by project (exact match, case-sensitive)
 ticket list --type BUG          # filter by type (exact match, case-sensitive)
 ticket list --priority high     # filter by priority (exact match, case-sensitive)
 
+# full-text search in the main directory, archive and deleted/ (case-insensitive, every term must match)
+ticket search export
+ticket search export --type BUG --status open --where main
+ticket search export --limit 0 --json   # no limit, JSON array
+
 # show a ticket (searches the archive and deleted/ too)
 ticket show 7
 
@@ -141,6 +146,31 @@ T-0003  open     BUG: Cross-project entry
 
 `ticket list deleted` prints the deleted tickets the same way, with `deleted` in the status column. Duplicate numbers inside `tickets/deleted/` take part in the same duplicate warning (stderr, exit code 0) as everywhere else; `show` answers exit 2 for such a number.
 
+## Search (`search`)
+
+```text
+ticket search <term…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <project>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
+```
+
+`ticket search` is read-only (it never takes the store lock) and looks for a case-insensitive substring (Unicode) in three locations at once: the main directory (`main`), `archive/` (`archive`) and `deleted/` (`deleted`). By default all three locations are searched; `--where` (repeatable) restricts the search to the named locations.
+
+- **Matching:** a ticket matches when every term occurs at least once (AND) — terms may match in different sections. Matching runs over seven sections: `title`, `summary`, `details`, `user-comments`, `comments`, `journal` and `meta` (metadata fields such as number, status, type, priority, project, author, tool and the creation date). Different terms in the same ticket combine by AND, never by OR.
+- **Filters:** `--type` (`BUG`/`OPS`/`TD`/`ENH`), `--priority` (`low`/`normal`/`high`), `-P` (exact project name, case-sensitive; metadata filter, not a store selector) and `--status` (`open`, `wip`, `done` or `closed`) all combine with the terms and with each other by AND. `--where` may be repeated to name several locations (other value flags keep the last value; repeating `--json` is an error).
+- **Order and duplicates:** hits are ordered `main` → `archive` → `deleted`, and by ticket number inside each location. The same number in two different locations (for example main and archive) produces two separate hits.
+
+Plain output prints two lines per hit: a header `T-%04d  %-7s  %-7s  %s` (number, status, location, then `TYPE: title`) and a detail line with the matched sections in canonical order and the snippet (the first matched line, searched in section order):
+
+```text
+T-0007  open     main     BUG: Export fails on large files
+    [title, details] Export fails on large files
+```
+
+With `--json` the command always prints a JSON array of 7-field objects (`number`, `status`, `location`, `type`, `title`, `sections`, `snippet`), where `sections` is an array of matched section names and `snippet` is the matched line; an empty result prints `[]`.
+
+- **`--limit` and truncation:** `--limit N` caps how many hits are printed (default 50; `0` means no limit, and a negative or non-integer value is a usage error). When the result is truncated, stderr prints `ticket: showing N of M matches (--limit 0 shows all)` while exit code stays 0.
+- **Exit codes:** no matches is NOT an error — plain mode prints `No matches.` to stdout and `--json` prints `[]`, both with exit code 0. Usage errors exit 1 with an empty stdout: no terms or a whitespace-only term (`ticket: search requires at least one term`), invalid `--type`/`--priority`/`--status`/`--where`/`--limit` values, missing flag values, unknown flags or a repeated `--json`.
+- **Warnings:** parse warnings and duplicate-number warnings are printed to stderr just like in `list`, and never change the exit code (0). Duplicate numbers are not deduplicated.
+
 ## Projects and stores (`projects`, `stores`, `--all-projects`, `--stores`, `show --project`)
 
 The project registry and the built-in general store are documented in [configuration.md](configuration.md) and [installation.md](installation.md); this section covers the commands that expose them.
@@ -247,6 +277,14 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       the flags are mutually exclusive and never repeat; they REPLACE -C/$TICKETS_DIR/the upward scan, they do not add the current store;
       in multi-store mode every row carries the STORE column (the resolved store name, not the ticket's Project field); numbers are never sorted globally or deduplicated;
       --json cannot be combined with --all-projects/--stores (exit 1); an unavailable store is a stderr warning and a skip (exit 0)
+  ticket search <term…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <project>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
+      full-text search in the main directory, archive and deleted/;
+      matching is a case-insensitive substring over the title, summary, details, user-comments, comments, journal and metadata; every term must match (AND);
+      a hit prints the number, status, location, type, title, matched sections and the first matched line; hits are ordered main → archive → deleted, then by number;
+      --where restricts the locations (repeatable; default: all three); --type/--priority/-P/--status filter hits by AND;
+      --limit N caps the output (default 50, 0 = no limit); a truncated list prints "showing N of M matches" on stderr;
+      no matches is exit 0 (JSON prints []); usage errors are exit 1; parse warnings and duplicate numbers go to stderr;
+      --json outputs a JSON array (7 fields: number, status, location, type, title, sections, snippet); empty = []
   ticket show <number|filename> [--section <name>] [--json] [--project <name>]
       show a ticket (the archive and deleted/ are searched too); a duplicate number is exit 2 with every conflicting path
       --section prints only the section body without the header (empty or missing section: exit 0, empty stdout; unknown name: exit 1)

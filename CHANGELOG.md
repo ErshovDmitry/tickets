@@ -7,6 +7,8 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Added
 
+- `ticket search <term…>`: full-text search across the main store, `archive/` and `deleted/` — case-insensitive substring matching, all terms (AND) over the title, summary, details, user-comments, comments, journal and metadata; hits show the number, status, location, type, title, matched sections and the first matched line, ordered main → archive → deleted then by number; `--type`/`--priority`/`-P`/`--status`/`--where` filters, `--limit N` (default 50, `0` = no limit; a truncated list prints `showing N of M matches` on stderr), `--json` (7-field DTO), no matches = exit 0, usage errors = exit 1 (T-0001)
+
 ### Changed
 
 ### Fixed
