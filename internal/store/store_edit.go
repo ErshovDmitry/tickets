@@ -75,23 +75,9 @@ func (s *Store) editLocked(n int, opts EditOptions, who string) ([]ParseWarning,
 	}
 	// Validate every provided value BEFORE the lookup, so a rejected edit
 	// never touches the directory (same precedence as setStatusLocked).
-	title, err := validateEditTitle(opts.Title)
+	title, project, err := validateEditOptions(opts)
 	if err != nil {
 		return nil, err
-	}
-	project, err := validateEditProject(opts.Project)
-	if err != nil {
-		return nil, err
-	}
-	if opts.Type != nil {
-		if _, err := domain.ParseType(string(*opts.Type)); err != nil {
-			return nil, fmt.Errorf("store: edit type: %w", err)
-		}
-	}
-	if opts.Priority != nil {
-		if _, err := domain.ParsePriority(string(*opts.Priority)); err != nil {
-			return nil, fmt.Errorf("store: edit priority: %w", err)
-		}
 	}
 
 	// T-0157: a missing number yields ErrNotFound, a duplicated one
@@ -102,74 +88,118 @@ func (s *Store) editLocked(n int, opts EditOptions, who string) ([]ParseWarning,
 	}
 
 	_, warnings, err := s.rewriteInPlaceLocked(n, cur.fileEntry, cur.dir, func(tk *domain.Ticket, at time.Time) ([]domain.JournalEntry, error) {
-		var changes []fieldChange
-		if opts.Title != nil {
-			if title == tk.Title {
-				return nil, &AlreadyFieldError{Number: n, Field: "title", Value: title}
-			}
-			old := tk.Title
-			changes = append(changes, fieldChange{
-				field: "title", old: old, new: title,
-				apply: func(tk *domain.Ticket) {
-					// T-0166: a Summary body that is empty or still equals
-					// the old title is the renderer's default — carry it to
-					// the new title; a custom Brief survives the edit.
-					if len(tk.Brief) == 0 || strings.Join(tk.Brief, "\n") == old {
-						tk.Brief = []string{title}
-					}
-					tk.Title = title
-				},
-			})
-		}
-		if opts.Type != nil {
-			if *opts.Type == tk.Type {
-				return nil, &AlreadyFieldError{Number: n, Field: "type", Value: string(*opts.Type)}
-			}
-			changes = append(changes, fieldChange{
-				field: "type", old: string(tk.Type), new: string(*opts.Type),
-				apply: func(tk *domain.Ticket) { tk.Type = *opts.Type },
-			})
-		}
-		if opts.Priority != nil {
-			if *opts.Priority == tk.Priority {
-				return nil, &AlreadyFieldError{Number: n, Field: "priority", Value: string(*opts.Priority)}
-			}
-			changes = append(changes, fieldChange{
-				field: "priority", old: string(tk.Priority), new: string(*opts.Priority),
-				apply: func(tk *domain.Ticket) { tk.Priority = *opts.Priority },
-			})
-		}
-		if opts.Project != nil {
-			if project == tk.Project {
-				return nil, &AlreadyFieldError{Number: n, Field: "project", Value: project}
-			}
-			changes = append(changes, fieldChange{
-				field: "project", old: tk.Project, new: project,
-				apply: func(tk *domain.Ticket) { tk.Project = project },
-			})
-		}
-		entries := make([]domain.JournalEntry, len(changes))
-		for i, ch := range changes {
-			ch.apply(tk)
-			entries[i] = domain.JournalEntry{
-				From:    tk.Status,
-				To:      tk.Status,
-				Comment: fmt.Sprintf("%s: %s → %s", ch.field, ch.old, ch.new),
-				Who:     who,
-				At:      at,
-			}
-		}
-		// WHY: index loop and second-pass check are deliberate — gremlins mutates `<` and `++`
-		// here (Killed: 3, Lived: 0), whereas a range loop yields Runnable: 0.
-		for i := 0; i < len(entries); i++ {
-			comment := entries[i].Comment
-			if JournalUnsafe(comment) {
-				return nil, &ErrInvalidJournalInput{Field: "comment", Value: preview(comment)}
-			}
-		}
-		return entries, nil
+		return editJournalEntries(n, opts, title, project, who, tk, at)
 	}, "store.edit")
 	return warnings, err
+}
+
+// WHY: T-0006 — editLocked exceeded the function-size gate; the pre-lookup
+// validation of every explicitly provided value is its own step and returns
+// the normalized title and project.
+func validateEditOptions(opts EditOptions) (string, string, error) {
+	title, err := validateEditTitle(opts.Title)
+	if err != nil {
+		return "", "", err
+	}
+	project, err := validateEditProject(opts.Project)
+	if err != nil {
+		return "", "", err
+	}
+	if opts.Type != nil {
+		if _, err := domain.ParseType(string(*opts.Type)); err != nil {
+			return "", "", fmt.Errorf("store: edit type: %w", err)
+		}
+	}
+	if opts.Priority != nil {
+		if _, err := domain.ParsePriority(string(*opts.Priority)); err != nil {
+			return "", "", fmt.Errorf("store: edit priority: %w", err)
+		}
+	}
+	return title, project, nil
+}
+
+// WHY: T-0006 — the change-building step of editLocked, split out for the
+// function-size gate; it keeps the fixed journal order title, type,
+// priority, project, and an explicitly unchanged field rejects the whole
+// edit with *AlreadyFieldError.
+func pendingFieldChanges(n int, opts EditOptions, title, project string, tk *domain.Ticket) ([]fieldChange, error) {
+	var changes []fieldChange
+	if opts.Title != nil {
+		if title == tk.Title {
+			return nil, &AlreadyFieldError{Number: n, Field: "title", Value: title}
+		}
+		old := tk.Title
+		changes = append(changes, fieldChange{
+			field: "title", old: old, new: title,
+			apply: func(tk *domain.Ticket) {
+				// T-0166: a Summary body that is empty or still equals
+				// the old title is the renderer's default — carry it to
+				// the new title; a custom Brief survives the edit.
+				if len(tk.Brief) == 0 || strings.Join(tk.Brief, "\n") == old {
+					tk.Brief = []string{title}
+				}
+				tk.Title = title
+			},
+		})
+	}
+	if opts.Type != nil {
+		if *opts.Type == tk.Type {
+			return nil, &AlreadyFieldError{Number: n, Field: "type", Value: string(*opts.Type)}
+		}
+		changes = append(changes, fieldChange{
+			field: "type", old: string(tk.Type), new: string(*opts.Type),
+			apply: func(tk *domain.Ticket) { tk.Type = *opts.Type },
+		})
+	}
+	if opts.Priority != nil {
+		if *opts.Priority == tk.Priority {
+			return nil, &AlreadyFieldError{Number: n, Field: "priority", Value: string(*opts.Priority)}
+		}
+		changes = append(changes, fieldChange{
+			field: "priority", old: string(tk.Priority), new: string(*opts.Priority),
+			apply: func(tk *domain.Ticket) { tk.Priority = *opts.Priority },
+		})
+	}
+	if opts.Project != nil {
+		if project == tk.Project {
+			return nil, &AlreadyFieldError{Number: n, Field: "project", Value: project}
+		}
+		changes = append(changes, fieldChange{
+			field: "project", old: tk.Project, new: project,
+			apply: func(tk *domain.Ticket) { tk.Project = project },
+		})
+	}
+	return changes, nil
+}
+
+// WHY: T-0006 — the apply+journal step of editLocked, split out for the
+// function-size gate: it applies the pending changes to tk and returns one
+// journal entry per changed field, all sharing the timestamp at.
+func editJournalEntries(n int, opts EditOptions, title, project, who string, tk *domain.Ticket, at time.Time) ([]domain.JournalEntry, error) {
+	changes, err := pendingFieldChanges(n, opts, title, project, tk)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]domain.JournalEntry, len(changes))
+	for i, ch := range changes {
+		ch.apply(tk)
+		entries[i] = domain.JournalEntry{
+			From:    tk.Status,
+			To:      tk.Status,
+			Comment: fmt.Sprintf("%s: %s → %s", ch.field, ch.old, ch.new),
+			Who:     who,
+			At:      at,
+		}
+	}
+	// WHY: index loop and second-pass check are deliberate — gremlins mutates `<` and `++`
+	// here (Killed: 3, Lived: 0), whereas a range loop yields Runnable: 0.
+	for i := 0; i < len(entries); i++ {
+		comment := entries[i].Comment
+		if JournalUnsafe(comment) {
+			return nil, &ErrInvalidJournalInput{Field: "comment", Value: preview(comment)}
+		}
+	}
+	return entries, nil
 }
 
 // validateEditTitle checks an explicitly passed title: it must not be

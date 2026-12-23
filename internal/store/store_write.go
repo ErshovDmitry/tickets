@@ -155,11 +155,19 @@ func (s *Store) setStatusLocked(n int, next domain.Status, who, comment string) 
 	// T-0074: route on file names alone, never parsing a body first. A same-number file at
 	// a different status (even a foreign one with a broken H1) must surface as a collision
 	// before any read, so a bad target-status body can never mask the collision gate.
-	var (
-		nextFile, cur locatedFile
-		haveNext      bool
-		haveCur       bool
-	)
+	nextFile, cur, haveNext, haveCur := routeStatusFiles(files, next)
+	if haveNext {
+		return s.sameStatusSetLocked(n, next, nextFile, haveCur, who, comment)
+	}
+	// No target-status file: transition from the other-status file. len(files) > 0 and
+	// haveNext == false guarantee haveCur.
+	return s.moveStatusLocked(n, next, cur, who, comment)
+}
+
+// WHY: T-0006 — setStatusLocked exceeded the function-size gate; routing on
+// file names alone is its own step: it picks the FIRST file already carrying
+// the target status and the FIRST file at any other status.
+func routeStatusFiles(files []locatedFile, next domain.Status) (nextFile, cur locatedFile, haveNext, haveCur bool) {
 	for i := range files {
 		f := files[i]
 		if f.Status == next {
@@ -170,44 +178,75 @@ func (s *Store) setStatusLocked(n int, next domain.Status, who, comment string) 
 			cur, haveCur = f, true
 		}
 	}
-	if haveNext {
-		if haveCur {
-			s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "collision")
-			return "", nil, &CollisionError{Target: filepath.Join(nextFile.dir, nextFile.Name)}
-		}
-		if comment == "" {
-			s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "already")
-			return "", nil, &AlreadyStatusError{Number: n, Status: next}
-		}
-		return s.appendSameStatusLocked(n, nextFile.fileEntry, nextFile.dir, who, comment)
+	return nextFile, cur, haveNext, haveCur
+}
+
+// WHY: T-0006 — the same-status branch of setStatusLocked, split out for the
+// function-size gate: a second same-number file is a collision, an empty
+// comment is the "already in status" error, anything else journals in place.
+func (s *Store) sameStatusSetLocked(n int, next domain.Status, nextFile locatedFile, haveCur bool, who, comment string) (string, []ParseWarning, error) {
+	if haveCur {
+		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "collision")
+		return "", nil, &CollisionError{Target: filepath.Join(nextFile.dir, nextFile.Name)}
 	}
+	if comment == "" {
+		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "already")
+		return "", nil, &AlreadyStatusError{Number: n, Status: next}
+	}
+	return s.appendSameStatusLocked(n, nextFile.fileEntry, nextFile.dir, who, comment)
+}
 
-	// No target-status file: transition from the other-status file. len(files) > 0 and
-	// haveNext == false guarantee haveCur.
-	curDir := cur.dir
-
+// WHY: T-0006 — the cross-status branch of setStatusLocked, split out for the
+// function-size gate: the new file is written to targetDir and the old one
+// removed, so on success ONLY the new file remains.
+func (s *Store) moveStatusLocked(n int, next domain.Status, cur locatedFile, who, comment string) (string, []ParseWarning, error) {
 	// Determine target directory: reopen from archive stays in archive, done/closed from
 	// main stays in main.
-	var targetDir string
+	targetDir := cur.dir
 	if next == domain.StatusOpen || next == domain.StatusWip {
 		targetDir = s.Dir // reopen always goes to main
-	} else {
-		// done/closed: stay in current directory
-		targetDir = curDir
 	}
-
 	target := filepath.Join(targetDir, domain.Filename(n, next))
-	if _, lerr := os.Lstat(target); lerr == nil {
-		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "collision")
-		return "", nil, &CollisionError{Target: target}
-	} else if !errors.Is(lerr, fs.ErrNotExist) {
-		return "", nil, fmt.Errorf("store: lstat target: %w", lerr)
+	if err := s.ensureTargetFree(n, next, target); err != nil {
+		return "", nil, err
 	}
+	rendered, warnings, oldStatus, err := s.renderStatusMove(cur, next, who, comment)
+	if err != nil {
+		return "", nil, err
+	}
+	tmpPath, werr := s.writeTmp(n, next, rendered, targetDir)
+	if werr != nil {
+		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "tmp")
+		return "", nil, werr
+	}
+	if err := s.linkAndDropTmp(n, next, target, tmpPath); err != nil {
+		return "", nil, err
+	}
+	return s.finishStatusMove(n, next, cur, oldStatus, target, warnings)
+}
 
-	old := filepath.Join(curDir, cur.Name)
+// WHY: T-0006 — the pre-write collision gate of setStatusLocked, split out for
+// the function-size gate: the target name must not exist yet, and a stat
+// failure other than ENOENT is an error, never a pass.
+func (s *Store) ensureTargetFree(n int, next domain.Status, target string) error {
+	_, lerr := os.Lstat(target)
+	if lerr == nil {
+		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "collision")
+		return &CollisionError{Target: target}
+	}
+	if !errors.Is(lerr, fs.ErrNotExist) {
+		return fmt.Errorf("store: lstat target: %w", lerr)
+	}
+	return nil
+}
+
+// WHY: T-0006 — the read+render step of setStatusLocked, split out for the
+// function-size gate; the old status comes from the file name (V16).
+func (s *Store) renderStatusMove(cur locatedFile, next domain.Status, who, comment string) ([]byte, []ParseWarning, domain.Status, error) {
+	old := filepath.Join(cur.dir, cur.Name)
 	tk, _, unknown, rerr := readTicketFile(old, cur.Number)
 	if rerr != nil {
-		return "", nil, fmt.Errorf("store: read %s: %w", cur.Name, rerr)
+		return nil, nil, "", fmt.Errorf("store: read %s: %w", cur.Name, rerr)
 	}
 	warnings := journalDupWarnings(cur.Name, tk)
 	oldStatus := cur.Status // filename-derived; body status is untrusted (V16)
@@ -223,15 +262,19 @@ func (s *Store) setStatusLocked(n int, next domain.Status, who, comment string) 
 	s.stampTool(tk)
 	rendered, rerr := domain.Render(tk, unknown)
 	if rerr != nil {
-		return "", nil, fmt.Errorf("store: render: %w", rerr)
+		return nil, nil, "", fmt.Errorf("store: render: %w", rerr)
 	}
+	return rendered, warnings, oldStatus, nil
+}
 
-	tmpPath, werr := s.writeTmp(n, next, rendered, targetDir)
-	if werr != nil {
-		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "tmp")
-		return "", nil, werr
-	}
-
+// WHY: T-0006 — the commit step of setStatusLocked, split out for the
+// function-size gate: tmpPath is committed as target with an atomic no-replace
+// link and the tmp name dropped. tmp and target share one inode after the link, so the tmp name
+// goes through the removeTmp hook, NOT the removeFile hook (the swapRemove call-count
+// stays at remove-old + rollback). A removal failure rolls back the committed target
+// (removeFile) and retries the tmp removal best-effort; a failed retry is joined with
+// the tmp-removal error.
+func (s *Store) linkAndDropTmp(n int, next domain.Status, target, tmpPath string) error {
 	if lerr := linkFile(tmpPath, target); lerr != nil {
 		// Cleanup may itself fail; join both.
 		if errors.Is(lerr, fs.ErrExist) {
@@ -241,28 +284,31 @@ func (s *Store) setStatusLocked(n int, next domain.Status, who, comment string) 
 		}
 		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "link")
 		cleanup := removeTmp(tmpPath)
-		return "", nil, errors.Join(lerr, cleanup)
+		return errors.Join(lerr, cleanup)
 	}
-	// tmp and target share one inode now; drop the tmp name via the removeTmp hook, NOT
-	// the removeFile hook (the swapRemove call-count stays at remove-old + rollback). A
-	// removal failure rolls back the committed target (removeFile) and retries the tmp
-	// removal best-effort; a failed retry is joined with the tmp-removal error.
 	if rerr := removeTmp(tmpPath); rerr != nil {
 		// The commit already happened (target holds the new status); roll it back by removing
 		// the target.
 		s.Logger().Error("store.set.failure", "number", n, "to", next, "stage", "tmp")
 		tmpErr := fmt.Errorf("store: remove tmp %s: %w", tmpPath, rerr)
 		if rbErr := removeFile(target); rbErr != nil {
-			return "", nil, errors.Join(tmpErr, fmt.Errorf("rollback remove %s: %w", target, rbErr))
+			return errors.Join(tmpErr, fmt.Errorf("rollback remove %s: %w", target, rbErr))
 		}
 		// Rollback succeeded: retry the tmp removal best-effort; a failed retry is joined
 		// with the original tmp-removal error.
 		if retryErr := removeTmp(tmpPath); retryErr != nil {
 			tmpErr = errors.Join(tmpErr, retryErr)
 		}
-		return "", nil, tmpErr
+		return tmpErr
 	}
+	return nil
+}
 
+// WHY: T-0006 — the remove-old step of setStatusLocked, split out for the
+// function-size gate; it reports the committed target plus the parse warnings
+// of the mutated file (nil warnings on error).
+func (s *Store) finishStatusMove(n int, next domain.Status, cur locatedFile, oldStatus domain.Status, target string, warnings []ParseWarning) (string, []ParseWarning, error) {
+	old := filepath.Join(cur.dir, cur.Name)
 	if rerr := removeFile(old); rerr != nil {
 		if errors.Is(rerr, fs.ErrNotExist) {
 			// The old file vanished after the successful commit (an out-of-lock agent). The
