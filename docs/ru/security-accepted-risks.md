@@ -75,14 +75,14 @@
   main (доверенная base). Изоляция джобы (без секретов/кэшей/артефактов)
   компенсирует.
 - **Подавление (только этот finding):**
-  `cache-poisoning ci.yml:46:9,114:9,151:9`,
+  `cache-poisoning ci.yml:46:9,114:9,160:9`,
   `concurrency-limits ci.yml:5:1`.
 
 ## (d) ci-metrics.yml: schedule + actions:read (T-0209)
 
 - **Риск:** `.github/workflows/ci-metrics.yml` по таймеру выполняет код репозитория (`scripts/ci-metrics.sh`, ветка по умолчанию) и держит `actions: read`, чтобы читать данные прогонов и джоб.
 - **Сценарий:** будущая правка добавит стороннее действие или PR-контролируемое исполнение в эту scheduled-джобу, либо read-скоуп тихо расширят до `actions: write` в workflow, который никто не ревьюит на уровне PR. Сами данные агрегированные: секретов в отчёте нет, токен никогда не печатается.
-- **Контроль:** явные permissions на уровне workflow (`contents: read`, `actions: read`, ничего больше); единственное действие — SHA-закреплённый `actions/checkout` с `persist-credentials: false`; ни кэша, ни артефактов, ни записей в `GITHUB_ENV`/`GITHUB_OUTPUT`, ни интерполяции `${{ }}` внутри `run:`; скрипт fail-closed (любой не-OK вердикт = exit 1 = красный прогон). Дрейф ловит закреплённая persona `auditor` zizmor в CI: джоба `security` аудирует все три workflow (`ci.yml`, `ci-retry.yml`, `ci-metrics.yml`) одним шагом `Audit workflows` (ci.yml:263-268).
+- **Контроль:** явные permissions на уровне workflow (`contents: read`, `actions: read`, ничего больше); единственное действие — SHA-закреплённый `actions/checkout` с `persist-credentials: false`; ни кэша, ни артефактов, ни записей в `GITHUB_ENV`/`GITHUB_OUTPUT`, ни интерполяции `${{ }}` внутри `run:`; скрипт fail-closed (любой не-OK вердикт = exit 1 = красный прогон). Дрейф ловит закреплённая persona `auditor` zizmor в CI: джоба `security` аудирует все три workflow (`ci.yml`, `ci-retry.yml`, `ci-metrics.yml`) одним шагом `Audit workflows` (ci.yml:272-277).
 - **Ограничение дизайна:** `GITHUB_TOKEN` не может читать аудит-лог организации (нужны admin/org-скоупы) — эта проверка остаётся ручной и выполняется владельцем; workflow её не автоматизирует.
 - **Подавление:** нет. Baseline-запись для этого файла не добавляется; findings предотвращаются конструкцией. Ослабление `.github/zizmor.yml` вне скоупа 5-файлового изменения.
 - **Ссылки:** T-0209, T-0212, T-0207, T-0211.

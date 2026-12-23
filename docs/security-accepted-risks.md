@@ -73,14 +73,14 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
   audit; the fail-closed guarantee holds on push to main (trusted base).
   Job isolation (no secrets/caches/artifacts) compensates.
 - **Suppression (this finding only):**
-  `cache-poisoning ci.yml:46:9,114:9,151:9`,
+  `cache-poisoning ci.yml:46:9,114:9,160:9`,
   `concurrency-limits ci.yml:5:1`.
 
 ## (d) ci-metrics.yml: schedule + actions:read (T-0209)
 
 - **Risk:** `.github/workflows/ci-metrics.yml` runs repository code (`scripts/ci-metrics.sh`, default branch) on a timer and holds `actions: read` to read run/job data.
 - **Scenario:** a future edit adds a third-party action or PR-controlled execution to this scheduled job, or the read scope is silently widened to `actions: write` in a workflow nobody reviews PR-wise. The data itself is aggregate-only: no secrets in the report, the token is never printed.
-- **Control:** explicit workflow-level permissions (`contents: read`, `actions: read`, nothing else); the only action is a SHA-pinned `actions/checkout` with `persist-credentials: false`; no cache, no artifacts, no `GITHUB_ENV`/`GITHUB_OUTPUT` writes, no `${{ }}` interpolation inside `run:`; the script is fail-closed (any non-OK verdict = exit 1 = red run). Drift is caught by the pinned zizmor auditor persona in CI: the CI `security` job audits all three workflows (`ci.yml`, `ci-retry.yml`, `ci-metrics.yml`) in one `Audit workflows` step (ci.yml:263-268).
+- **Control:** explicit workflow-level permissions (`contents: read`, `actions: read`, nothing else); the only action is a SHA-pinned `actions/checkout` with `persist-credentials: false`; no cache, no artifacts, no `GITHUB_ENV`/`GITHUB_OUTPUT` writes, no `${{ }}` interpolation inside `run:`; the script is fail-closed (any non-OK verdict = exit 1 = red run). Drift is caught by the pinned zizmor auditor persona in CI: the CI `security` job audits all three workflows (`ci.yml`, `ci-retry.yml`, `ci-metrics.yml`) in one `Audit workflows` step (ci.yml:272-277).
 - **Design limitation:** `GITHUB_TOKEN` cannot read the organization audit log (admin/org scope) — that check stays manual and owner-run; the workflow does not automate it.
 - **Suppression:** none. No baseline entry is added for this file; findings are prevented by design. Weakening `.github/zizmor.yml` is out of scope for the 5-file change.
 - **Links:** T-0209, T-0212, T-0207, T-0211.
