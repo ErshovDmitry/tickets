@@ -79,7 +79,7 @@ Environment variables (`TICKETS_DIR`, `TICKET_WHO`, `TICKET_LANG`, `TICKET_LOCK_
 
 ### Title input
 
-- A whitespace-only title, a leading `-` or a control character — C0 (0x00–0x1F except TAB), DEL (0x7F), a C1 control (0x80–0x9F) or a malformed UTF-8 byte — is refused (exit 1) with the localized "title contains control characters" message and no ticket file created. TAB and multi-byte UTF-8 (emoji, Cyrillic) are allowed. `edit --title` applies the same rule with the same message.
+- A whitespace-only title, a leading `-` or a control character — C0 (0x00–0x1F except TAB), DEL (0x7F), C1 (0x80–0x9F) or invalid UTF-8 — is refused (exit 1) with no ticket file created, each with its own localized message: "ticket: title must not be empty", "ticket: title must not start with '-'" or "ticket: title contains control characters (0x00–0x1F except TAB, DEL 0x7F, or C1 0x80–0x9F) or invalid UTF-8" respectively. TAB and multi-byte UTF-8 (emoji, Cyrillic) are allowed. `edit --title` applies the same rule with the same messages.
 
 ### Details input (`-d`)
 

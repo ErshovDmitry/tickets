@@ -255,6 +255,8 @@ func jsonErrorOffset(err error) int64 {
 // refusal, the hinted not-found report, read-only, or the generic store line.
 // secArg names the offending section for the not-editable case ("" for comment).
 func writeError(st *store.Store, stderr io.Writer, lang domain.Lang, numArg, secArg string, err error) int {
+	// WHY: `journalErr != nil` is deliberate — gremlins mutates != here (Lived: 0),
+	// whereas the idiomatic `_, ok :=` form yields Runnable: 0.
 	if journalErr, _ := errors.AsType[*store.ErrInvalidJournalInput](err); journalErr != nil {
 		fmt.Fprintln(stderr, domain.ErrJournalNewline(lang))
 		return exitError
