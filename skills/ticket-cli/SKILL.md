@@ -1,6 +1,6 @@
 ---
 name: ticket-cli
-version: "1.44"
+version: "1.45"
 verified_on: "2026-12-23"
 created: 2026-09-04
 modified: 2026-12-23
@@ -287,14 +287,14 @@ ticket normalize [-P <project>] [--dry-run]
 
 One-shot migration of legacy ticket files to the canonical markdown layout (the blank line before and after every header, one trailing newline, no CRLF). Only files whose bytes differ from the canonical render are rewritten: the file name never changes and the journal stays as it is, and NO migration journal line is appended — that is the whole point, because a plain `ticket set` used to write "статус: X → X" into every legacy file it touched. The file name is authoritative (V19): a status line in the body that disagrees with the name is rendered to the name's status, silently and without a journal entry.
 
-`--dry-run` prints the paths that would be rewritten and writes nothing (it takes no lock and no write probe, so it also works on a read-only `tickets/` directory). `-P` limits the run to one project (exact match against the ticket's own Project field, case-sensitive). Changed paths are printed one per line on stdout; warnings such as `ticket: T-0007-open.md: bash-era metadata labels, file left unchanged` go to stderr.
+`--dry-run` prints the paths that would be rewritten and rewrites no ticket files (it takes no lock and no write probe, but opening the store still sweeps orphaned `.tmp` files of finished writers — on a read-only `tickets/` directory it works as long as that cleanup does not get in the way). `-P` limits the run to one project (exact match against the ticket's own Project field, case-sensitive). Changed paths are printed one per line on stdout; warnings such as `ticket: T-0007-open.md: bash-era metadata labels, file left unchanged` go to stderr.
 
 Guarded — these files are skipped with a warning, never silently rewritten:
 
 - bash-era label lines (`- Статус:`, `- Приоритет:`, `- Создан:`, `- Проект:`; also with a leading indent, a `*`/`+` bullet and a space before the colon): the parser does not know them, so a rewrite would drop the line;
 - incomplete metadata (empty type/priority/project, blank title, zero created date): a rewrite would invent a value.
 
-Deleted tickets are normalised IN PLACE as well: the walk order is main → archive → deleted, an unreadable or invalid deleted file is skipped with the same warning an archived one gets, and the file name stays authoritative. `--dry-run` writes nothing, deleted files included.
+Deleted tickets are normalised IN PLACE as well: the walk order is main → archive → deleted, an unreadable or invalid deleted file is skipped with the same warning an archived one gets, and the file name stays authoritative. `--dry-run` rewrites no ticket files, deleted files included (opening the store still sweeps orphaned `.tmp` files of finished writers).
 
 🔴 Run it in a sandbox first (`--dry-run` on a copy: `rm -rf /tmp/corpus && cp -r tickets /tmp/corpus && ticket -C /tmp/corpus normalize --dry-run`) — the command rewrites files in place, and `-C` is a global flag: it MUST precede the command name. Exit code 2 is never returned: duplicate numbers are reported like `list` does and both files are migrated.
 
@@ -469,3 +469,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-12-23 | The v1.40/1.41 text that only existed in the installed copy carried a markdownlint MD038 violation (a code span that ends with a space inside the backticks), which the repository lint gate rejects | Reworded to «`N.` plus a space»; full-repo markdownlint now reports 0 issues | 1.42 |
 | 2026-12-23 | Drift after T-0019/T-0021: the `edit` validation sentence described only control characters in the title and CRLF in any value, omitting journal-unsafe characters in project and the distinct empty/dash messages | Corrected the `edit` validation sentence (invalid type/priority, whitespace-only title/project, leading dash in title and journal-unsafe characters — C0 except TAB, DEL, C1, invalid UTF-8 — in title and project are exit 1 without write; whitespace and leading dash have their own messages; `edit --title`/`edit --project` share the journal-unsafe rule); help texts and `reference.md` unchanged; version bumped to 1.43 | 1.43 |
 | 2026-12-23 | T-0001: `ticket search` (B1/B2) was undocumented | Added the `search` section (syntax, AND matching over 7 sections, filters, plain/JSON formats, limit/truncation, exit codes); resynced `reference.md` with the RU template (the `ticket search` block) and bumped it to 1.26; verified the `reference.md` fence against `ticket help` of this branch build (`diff` exit 0, version line replaced by the placeholder); version bumped to 1.44 | 1.44 |
+| 2026-12-23 | T-0026: `normalize --dry-run` prose claimed it performs no writes at all, ignoring the `.tmp` sweep on store open | Clarified that `--dry-run` rewrites no ticket files (no lock, no write probe), while opening the store still sweeps orphaned `.tmp` files of finished writers; `reference.md` fence re-synced with `internal/cli/templates/usage.ru.txt` (bumped to 1.27); version bumped to 1.45 | 1.45 |

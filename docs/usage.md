@@ -353,7 +353,7 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       only files whose bytes differ from the canonical form are rewritten: the name and status stay the same,
       the journal gains no line (there is no migration journal entry);
       -P limits the run to one project (exact match, case-sensitive);
-      --dry-run prints the paths that would be rewritten and writes nothing;
+      --dry-run prints the paths that would be rewritten and rewrites no ticket files (opening the store still sweeps orphaned .tmp files of finished writers);
       files the command will not fix are skipped with a warning (old "- Status:" labels, incomplete metadata);
       deleted tickets are rewritten in place too (walk order: main, then archive, then deleted)
   ticket update-check
