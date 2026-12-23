@@ -58,12 +58,28 @@ func runSanitizeCLI(t *testing.T, dir string, args ...string) (string, string, i
 	return so.String(), se.String(), code
 }
 
+func rawControlRune(r rune) bool {
+	switch {
+	case r < 0x20, r == 0x7f:
+		return true
+	case r >= 0x80 && r <= 0x9f,
+		r >= 0x200b && r <= 0x200f,
+		r >= 0x202a && r <= 0x202e,
+		r >= 0x2060 && r <= 0x2064,
+		r >= 0x2066 && r <= 0x2069,
+		r == 0xfeff:
+		return true
+	}
+	return false
+}
+
 func assertNoRawControl(t *testing.T, s string) {
 	t.Helper()
-	for _, r := range []rune{0x1b, 0x7f, 0x9b, 0x202e, 0x200b, 0xfeff} {
-		if strings.ContainsRune(s, r) {
-			t.Errorf("raw rune U+%04X reached the output: %q", r, s)
+	for _, r := range s {
+		if r == '\n' || r == '	' || !rawControlRune(r) {
+			continue
 		}
+		t.Errorf("raw rune U+%04X reached the output: %q", r, s)
 	}
 }
 
@@ -164,6 +180,24 @@ func TestRunJSONUnchanged(t *testing.T) {
 	lo, _, code := runSanitizeCLI(t, dir, "list", "--json")
 	if code != 0 || !strings.Contains(lo, `\u001b`) || strings.Contains(lo, `\x1b`) {
 		t.Errorf("list --json: code=%d stdout=%q", code, lo)
+	}
+	so, _, code = runSanitizeCLI(t, dir, "search", "details", "--json")
+	var hits []map[string]any
+	if code != 0 || json.Unmarshal([]byte(so), &hits) != nil || len(hits) == 0 {
+		t.Fatalf("search --json: code=%d hits=%d stdout=%q", code, len(hits), so)
+	}
+	if !strings.Contains(so, `\u001b`) {
+		t.Errorf("search --json lost the json ESC escape: %q", so)
+	}
+	for _, esc := range []string{`\x1b`, `\x7f`, `\u007f`, `\u009b`, `\u202e`} {
+		if strings.Contains(so, esc) {
+			t.Errorf("search --json carries sanitizer escape %q: %q", esc, so)
+		}
+	}
+	for _, raw := range []string{"\x7f", "\u009b", "\u202e"} {
+		if !strings.Contains(so, raw) {
+			t.Errorf("raw rune %q must survive in search --json: %q", raw, so)
+		}
 	}
 }
 

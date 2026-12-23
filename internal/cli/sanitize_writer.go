@@ -15,6 +15,9 @@ func newSanitizeWriter(w io.Writer) io.Writer {
 	return &sanitizeWriter{w: w}
 }
 
+// WHY: escaping runs per Write with no state, and every current caller writes
+// whole lines or whole chunks; a multi-byte rune split across two Writes would
+// degrade to \xNN, which is safe (never a raw control rune).
 func (s *sanitizeWriter) Write(p []byte) (int, error) {
 	escaped := domain.EscapeControl(string(p))
 	n, err := s.w.Write([]byte(escaped))
