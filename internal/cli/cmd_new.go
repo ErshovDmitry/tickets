@@ -43,9 +43,10 @@ func cmdNew(st *store.Store, args []string, who, project string, lang domain.Lan
 	if !ok {
 		return exitError
 	}
-	// -P override (T-0040)
-	if f.projectOverride != "" {
-		project = f.projectOverride
+	project, okProject := effectiveNewProject(f.projectOverride, project)
+	if !okProject {
+		fmt.Fprintln(stderr, domain.ErrEditFieldNewline(lang))
+		return exitError
 	}
 	// Empty/whitespace-only titles are rejected before Create, matching
 	// domain.Validate(Strict) ("краткое описание не может быть пустым").
@@ -106,6 +107,14 @@ func cmdNew(st *store.Store, args []string, who, project string, lang domain.Lan
 		fmt.Fprintln(stderr, domain.WarnTicketsSavedTo(lang, dir))
 	}
 	return exitOK
+}
+
+func effectiveNewProject(override, project string) (string, bool) {
+	if override != "" {
+		project = override
+	}
+	// WHY: T-0034 — same rule as edit --project (T-0019); project goes into the header.
+	return project, !store.JournalUnsafe(project)
 }
 
 // knownProjects collects every project name that already has a ticket in
