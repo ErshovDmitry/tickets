@@ -1,6 +1,7 @@
 # Security accepted risks
 
-Registry of accepted security risks for the CI/CD surface, mirrored in
+Registry of accepted security risks for the CLI config-path trust boundary
+and the CI/CD surface, mirrored in
 [docs/ru/security-accepted-risks.md](ru/security-accepted-risks.md). Each
 entry records the risk, the attack scenario, the control that keeps it
 acceptable, and the exact suppression in
@@ -83,6 +84,27 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
 - **Design limitation:** `GITHUB_TOKEN` cannot read the organization audit log (admin/org scope) — that check stays manual and owner-run; the workflow does not automate it.
 - **Suppression:** none. No baseline entry is added for this file; findings are prevented by design. Weakening `.github/zizmor.yml` is out of scope for the 5-file change.
 - **Links:** T-0209, T-0212, T-0207, T-0211.
+
+## (e) Registry read follows a symlinked config directory (T-0023)
+
+- **Risk:** `LoadRegistry` (`internal/paths/registry.go`) and the registry
+  tier of the resolver (`internal/paths/resolve_store.go`) open
+  `<config>/ticket/ticket.json` without an `Lstat` check, so a symlink at
+  `<config>/ticket` redirects registry reads into another directory.
+- **Scenario:** planting the symlink requires write access to the parent of
+  the config directory (`~/.config`). Whoever has that access could just as
+  well place a real directory with their own `ticket.json` there, so the
+  symlink crosses no privilege boundary. The effect is substitution of the
+  visible registry (and which store tickets resolve to, or a decoy
+  registry), not code execution and not modification of the target files.
+- **Control:** reading performs no mutations (`MkdirAll`, `Chmod` and file
+  creation are write-path actions refused since T-0011); refusing symlinked
+  reads would also break legitimate dotfiles layouts. Write is still refused
+  by the `IsRealDir` gate (`ErrNotRealDir`, T-0011). The accepted read
+  behaviour is pinned by `TestLoadRegistryFollowsSymlinkedConfigDir`: if read
+  is ever closed, update this entry and that test together.
+- **Suppression:** none (not a zizmor finding)
+- **Links:** T-0011, T-0022, T-0023, review plan/plan_review/t-0011/t11-review.md
 
 ## Audit log
 
