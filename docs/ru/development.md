@@ -92,6 +92,34 @@ go test -run=^$ -fuzz=FuzzParseVersion -fuzztime=60s ./internal/releasecheck
 
 И `scripts/mutation-gate.sh`, и `scripts/mutation.sh` пинят gremlins на `v0.10.1`. Почему v0.10.1: у gremlins v0.6.0 `--diff` пути файлов в диффе repo-relative (`internal/paths/x.go`), а позиции токенов матчатся package-relative (`x.go`), поэтому мутанты в подпакетах молча пропускаются; в v0.10.1 матчинг исправлен. Самому gremlins v0.10.1 для сборки и запуска нужен Go >= 1.27, тогда как в `go.mod` пока Go 1.26 — собирайте gremlins тулчейном Go 1.27. Про обычный раннер без диффа и поля отчёта см. [mutation-testing.md](mutation-testing.md).
 
+## Бенчмарки
+
+Бенчмарки стора делятся на два уровня:
+
+- `BenchmarkList` (`internal/store/benchmark_test.go`, n=100) — быстрый smoke-бенчмарк, запускается обычным `go test -bench . ./internal/store`.
+- Тяжёлые бенчмарки на 10 000 тикетов в `internal/store/benchmark_10k_test.go` покрывают `List`, `scan`, поиск одного тикета (`FindShowAcross`, `FindExactShowAcross`, `Find`), `Search` (совпадение в main, все локации — 7 000 main + 2 500 archive + 500 deleted — и промах), `Duplicates` и параллельных читателей. Каждая фикстура создаётся примерно за 0,45 с (плюс удаление), а в CI они не запускаются, потому что `go test ./...` пропускает бенчмарки.
+
+Запуск набора 10k:
+
+```bash
+export GOTOOLCHAIN=go1.26.11
+go test -run '^$' -bench '10k' -benchmem ./internal/store
+```
+
+Для `BenchmarkSearch10k` передавайте `-benchtime=5s` или `-benchtime=10x`: один вызов `Search` занимает ~1,1 с, поэтому при дефолтном `-benchtime=1s` получается `N=1` с разбросом до ~12% между прогонами. `-benchtime=1x` — только smoke-проверка того, что фикстуры собираются и парсятся (10 000 тикетов, 0 warnings): его `ns/op` — один холодный сэмпл, а в wall-clock доминирует setup, поэтому цифры оттуда цитировать нельзя.
+
+Рядом с любыми числами фиксируйте окружение: `go version`, модель CPU (печатается в строке `cpu:`), `GOMAXPROCS` (или `-cpu`) и файловую систему `$TMPDIR`, где `b.TempDir()` создаёт стор. На этом хосте tmpfs (`TMPDIR=/tmp`) быстрее btrfs в `$TMPDIR` (`List` примерно на 17% быстрее, setup фикстуры — в ~3 раза). Все числа сняты на тёплом page cache; холодный кэш не измеряется.
+
+Для сравнения до/после запускайте минимум с `-count=5` в файлы и сравнивайте через `benchstat` (`go install golang.org/x/perf/cmd/benchstat@latest`), глядя одновременно на `ns/op`, `B/op` и `allocs/op` (`B/op` и `allocs/op` намного стабильнее `ns/op` на общей VM):
+
+```bash
+go test -run '^$' -bench '10k' -benchmem -count=5 ./internal/store > before.txt
+go test -run '^$' -bench '10k' -benchmem -count=5 ./internal/store > after.txt
+benchstat before.txt after.txt
+```
+
+Справочные числа этого хоста (2026-12-23, AMD Ryzen Embedded V1605B, 6 vCPU, go1.26.11, btrfs в `$TMPDIR`, тёплый page cache — справочно, не SLO): `List` 10k ≈ 298 мс/оп, 65,2 МБ/оп, 420k allocs/оп; `scan` ≈ 12,8 мс/оп; `FindShowAcross` ≈ 13 мс/оп; `Search` (main, 10k попаданий) ≈ 1,1 с/оп и ~265 МБ/оп; `Duplicates` ≈ 17 мс/оп; параллельный `List` ≈ 94 мс/оп.
+
 ## Worktree'ы агентов
 
 Worktree'ы агентов живут вне `$TMPDIR` и вне дерева репозитория; на дев-машине принято `/nob/dmitry/.wt/<ticket>` (id тикета в нижнем регистре, например `/nob/dmitry/.wt/t0200`), создаётся из корня репозитория:

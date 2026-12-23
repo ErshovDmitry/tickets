@@ -92,6 +92,34 @@ In CI the job `Mutation` (`.github/workflows/ci.yml`) runs only on `pull_request
 
 Both `scripts/mutation-gate.sh` and `scripts/mutation.sh` pin gremlins to `v0.10.1`. Why v0.10.1: gremlins v0.6.0 `--diff` keys diff files repo-relative (`internal/paths/x.go`) but matches token positions package-relative (`x.go`), so it silently skips mutants in subpackages; v0.10.1 fixes that matching. gremlins v0.10.1 itself requires Go >= 1.27 to build/run, whereas `go.mod` is still on Go 1.26 — build gremlins with a Go 1.27 toolchain. For the non-diff runner and report fields see [mutation-testing.md](mutation-testing.md).
 
+## Benchmarks
+
+Store benchmarks come in two tiers:
+
+- `BenchmarkList` (`internal/store/benchmark_test.go`, n=100) is a fast smoke benchmark and runs with a plain `go test -bench . ./internal/store`.
+- The heavy 10,000-ticket benchmarks in `internal/store/benchmark_10k_test.go` cover `List`, `scan`, find/show (`FindShowAcross`, `FindExactShowAcross`, `Find`), `Search` (main match, all locations over 7,000 main + 2,500 archive + 500 deleted, and miss), `Duplicates` and parallel readers. Each fixture takes about 0.45 s to create (plus cleanup), and CI does not run them because `go test ./...` skips benchmarks.
+
+Run the 10k suite with:
+
+```bash
+export GOTOOLCHAIN=go1.26.11
+go test -run '^$' -bench '10k' -benchmem ./internal/store
+```
+
+For `BenchmarkSearch10k` pass `-benchtime=5s` or `-benchtime=10x`: one `Search` call takes ~1.1 s, so the default `-benchtime=1s` yields `N=1` with up to ~12% spread between runs. `-benchtime=1x` is only a smoke check that the fixtures build and parse (10,000 tickets, 0 warnings) — its `ns/op` is a single cold sample with setup dominating wall-clock, so never quote it as a measurement.
+
+Record the environment alongside any numbers: `go version`, CPU model (printed on the `cpu:` line), `GOMAXPROCS` (or `-cpu`) and the filesystem backing `$TMPDIR` where `b.TempDir()` creates the store. On this host tmpfs (`TMPDIR=/tmp`) is faster than btrfs in `$TMPDIR` (~17% faster `List` and ~3x faster fixture setup). All numbers use a warm page cache; cold-cache behaviour is not measured.
+
+To compare before/after changes, run at least `-count=5` into files and compare them with `benchstat` (`go install golang.org/x/perf/cmd/benchstat@latest`), looking at `ns/op`, `B/op` and `allocs/op` together (`B/op` and `allocs/op` are far more stable than `ns/op` on a shared VM):
+
+```bash
+go test -run '^$' -bench '10k' -benchmem -count=5 ./internal/store > before.txt
+go test -run '^$' -bench '10k' -benchmem -count=5 ./internal/store > after.txt
+benchstat before.txt after.txt
+```
+
+Reference numbers on this host (2026-12-23, AMD Ryzen Embedded V1605B, 6 vCPU, go1.26.11, btrfs `$TMPDIR`, warm page cache — reference only, not an SLO): `List` 10k ≈ 298 ms/op, 65.2 MB/op, 420k allocs/op; `scan` ≈ 12.8 ms/op; `FindShowAcross` ≈ 13 ms/op; `Search` (main, 10k hits) ≈ 1.1 s/op and ~265 MB/op; `Duplicates` ≈ 17 ms/op; parallel `List` ≈ 94 ms/op.
+
 ## Agent worktrees
 
 Agent worktrees live outside `$TMPDIR` and outside the repository tree; on the dev machine the convention is `/nob/dmitry/.wt/<ticket>` (lowercase ticket id, e.g. `/nob/dmitry/.wt/t0200`), created from the repository root:
