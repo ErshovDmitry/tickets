@@ -27,7 +27,7 @@ From the project root:
 ticket init                                             # create tickets/ (idempotent)
 ticket new "Broken export" -t BUG -p high -d "Fails on large files"
 ticket list [--type BUG|OPS|TD|ENH] [--priority low|normal|high]   # active tickets (open + wip)
-ticket search export                                  # full-text search in the main directory, archive and deleted/ (--limit 50 default, --json array)
+ticket search export                                    # full-text search in the main directory, archive and deleted/ (--limit 50 default, --json array)
 ticket show 7 [--section <name>] [--json]               # print a ticket (searches the archive and deleted/); --section = section body only, --json = JSON document (mutually exclusive)
 ticket set 7 done "fixed, tests green"                  # change status, renames the file
 ticket edit 7 --title "Export fails on huge files"      # edit metadata in place; silent success, one journal line per changed field
