@@ -18,32 +18,17 @@ code_gates = importlib.util.module_from_spec(spec)
 sys.modules["code_gates"] = code_gates
 loader.exec_module(code_gates)
 
-LOCK_LEGACY = """package fixture
+HOOKS = """package fixture
 
-import "fmt"
-
-func lockLegacy(leg string, relock func() (func(), error)) (func(), error) {
-	if relock == nil {
-		return func() {}, nil
-	}
-	release, err := relock()
-	if err != nil {
-		return nil, fmt.Errorf("relock %s: %w", leg, err)
-	}
-	return release, nil
-}
+var deleteEntryHook = func(ref string) {}
 """
 
-LOCK_LEGACY_TEST = """package fixture
+HOOKS_TEST = """package fixture
 
 import "testing"
 
-func TestLockLegacyNil(t *testing.T) {
-	release, err := lockLegacy("leg", nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	release()
+func TestDeleteEntryHook(t *testing.T) {
+\tdeleteEntryHook("ref")
 }
 """
 
@@ -56,15 +41,28 @@ def git(root, *args):
     )
 
 
+def git_repo_with_two_commits(root):
+    git(root, "init", "-b", "main")
+    (root / "first.py").write_text("FIRST = 1\n", encoding="utf-8")
+    git(root, "add", "first.py")
+    git(root, "commit", "-m", "first")
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
+                          capture_output=True, text=True).stdout.strip()
+    (root / "second.py").write_text("SECOND = 2\n", encoding="utf-8")
+    git(root, "add", "second.py")
+    git(root, "commit", "-m", "second")
+    return base
+
+
 class CrapGoTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("go") and shutil.which("lizard"), "нужны go и lizard")
     def test_crap_go_skips_zero_stmt_function(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "go.mod").write_text("module fixture\n\ngo 1.26\n", encoding="utf-8")
-            source = root / "legacy.go"
-            source.write_text(LOCK_LEGACY, encoding="utf-8")
-            (root / "legacy_test.go").write_text(LOCK_LEGACY_TEST, encoding="utf-8")
+            source = root / "hooks.go"
+            source.write_text(HOOKS, encoding="utf-8")
+            (root / "hooks_test.go").write_text(HOOKS_TEST, encoding="utf-8")
             row = code_gates.gate_crap_go(root, [source])
         self.assertEqual(row.gate, "CRAP[go]")
         self.assertNotEqual(row.status, code_gates.FAIL, row.detail)
@@ -75,20 +73,36 @@ class ChangedFilesTest(unittest.TestCase):
     def test_changed_files_base(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            git(root, "init", "-b", "main")
-            (root / "first.py").write_text("FIRST = 1\n", encoding="utf-8")
-            git(root, "add", "first.py")
-            git(root, "commit", "-m", "first")
-            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
-                                  capture_output=True, text=True).stdout.strip()
-            (root / "second.py").write_text("SECOND = 2\n", encoding="utf-8")
-            git(root, "add", "second.py")
-            git(root, "commit", "-m", "second")
+            base = git_repo_with_two_commits(root)
             rc, files, error = code_gates.changed_files(root, base=base)
             names = {path.name for path in files}
         self.assertEqual(rc, 0, error)
         self.assertIn("second.py", names)
         self.assertNotIn("first.py", names)
+
+
+class CliBaseTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("git") and shutil.which("lizard"), "нужны git и lizard")
+    def test_cli_diff_base_checks_only_new_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = git_repo_with_two_commits(root)
+            proc = subprocess.run(
+                [sys.executable, str(GATE), "--diff", "--base", base, "--no-tests"],
+                cwd=root, capture_output=True, text=True,
+            )
+        self.assertIn("файлов проверено: 1", proc.stdout)
+        # WHY: без gitleaks гейт секретов уходит в «не проверено», а код возврата становится 2 (шапка скрипта).
+        self.assertEqual(proc.returncode, 0 if shutil.which("gitleaks") else 2,
+                         proc.stdout + proc.stderr)
+
+    def test_cli_base_without_diff_is_rejected(self):
+        proc = subprocess.run(
+            [sys.executable, str(GATE), "--base", "HEAD"],
+            cwd=GATE.parent, capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("--base требует --diff", proc.stderr)
 
 
 if __name__ == "__main__":

@@ -854,6 +854,8 @@ def main() -> int:
     parser.add_argument("--no-tests", action="store_true", help="не запускать тесты")
     parser.add_argument("--mutation", action="store_true", help="запустить мутационные тесты")
     args = parser.parse_args()
+    if args.base and not args.diff:
+        parser.error("--base требует --diff")
 
     root = Path(args.dir).resolve()
     if not root.is_dir():
