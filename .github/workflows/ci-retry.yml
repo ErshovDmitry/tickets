@@ -177,15 +177,25 @@ jobs:
           CANDIDATE_COUNT=$(grep -c . <<<"$CANDIDATES" || true)
           echo "attempt=$ATTEMPT candidates=$CANDIDATE_COUNT"
 
-          # --- Step 3: cap escalate -> nothing-to-retry -> dry-run -> rerun.
-          # Order is FIXED: an at-cap attempt escalates (exit 1) even in
-          # dry-run; there are no mutations either way, but a cap breach
-          # must stay loud. ---
+          # --- Step 3: nothing-to-retry -> cap escalate -> dry-run -> rerun.
+          # WHY: Order is FIXED — an attempt without capacity candidates
+          # reports "nothing to retry" (exit 0) whatever its attempt number
+          # (T-0037: a green run at attempt >= cap must not fail); the cap
+          # escalates (exit 1) only while candidates are pending and stays
+          # loud even in dry-run — there are no mutations either way.
           {
             echo "## CI auto-retry report"
             echo "run: $RUN_URL"
             echo "attempt: $ATTEMPT (cap: $MAX_RUN_ATTEMPTS)"
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CANDIDATE_COUNT" -eq 0 ]; then
+            {
+              echo "### Nothing to retry"
+              echo "no capacity-cancelled jobs in attempt $ATTEMPT"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "nothing to retry"
+            exit 0
+          fi
           if [ "$ATTEMPT" -ge "$MAX_RUN_ATTEMPTS" ]; then
             {
               echo "### Escalation: attempt cap reached"
@@ -207,14 +217,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error::attempt cap reached: $ATTEMPT >= $MAX_RUN_ATTEMPTS"
             exit 1
-          fi
-          if [ "$CANDIDATE_COUNT" -eq 0 ]; then
-            {
-              echo "### Nothing to retry"
-              echo "no capacity-cancelled jobs in attempt $ATTEMPT"
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "nothing to retry"
-            exit 0
           fi
           # Empirically exactly one candidate per event (TSV evidence),
           # so the loop rarely iterates: with several candidates, sequential
