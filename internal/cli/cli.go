@@ -103,6 +103,8 @@ var isKnownLangFn = domain.IsKnownLang
 var stdinReader io.Reader = os.Stdin
 
 func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
+	stdout = newSanitizeWriter(stdout)
+	stderr = newSanitizeWriter(stderr)
 	flagDir, verbose, args, err := extractGlobalFlags(args)
 	if err != nil {
 		// Missing/empty -C/--tickets-dir is a one-line user error: print and

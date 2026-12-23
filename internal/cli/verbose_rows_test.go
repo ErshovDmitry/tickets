@@ -32,7 +32,8 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 	if w.calls == w.failAt {
 		return 0, w.err
 	}
-	return w.buf.WriteString(w.tag + string(p))
+	_, _ = w.buf.WriteString(w.tag + string(p))
+	return len(p), nil
 }
 
 // TestVerbosePostCommandRows covers the ten post-command rows, each in a

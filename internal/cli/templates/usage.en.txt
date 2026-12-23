@@ -39,6 +39,7 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       the modes are mutually exclusive; diagnostics go to stderr only; extra positional args: warning (exit 0) in plain, error (exit 1) in --section/--json;
       --project <name> selects the store (general or a registry entry) and works from any current directory; only the split "--project name" form, the "--project=name" form is refused;
       an unknown or moved/deleted project, a missing value or a repeated flag is exit 1; -P stays the filter/metadata flag and never selects a store
+      text output escapes control characters: C0 (except LF and TAB) and DEL as \xNN, C1 and bidi/zero-width format runes as \uNNNN, invalid UTF-8 byte by byte; --json output is unchanged
   ticket set <number> <status> ["comment"]
       change the status (renames the file itself and appends a line to the ticket journal);
       re-setting the same status with a comment appends a journal entry
