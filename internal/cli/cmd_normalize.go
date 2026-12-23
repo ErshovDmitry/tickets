@@ -56,8 +56,11 @@ func parseNormalizeFlags(args []string, lang domain.Lang) (normalizeFlags, strin
 //
 // Output follows the repository convention: changed paths go to stdout, one
 // per line (the set/archive path shape; with --dry-run they are the paths
-// that WOULD change); warnings go to stderr as "ticket: <text>" and never
-// change the exit code; a store failure is "ticket: <error>" and exit 1.
+// that WOULD change); warnings go to stderr as "ticket: <text>". Parse and
+// unrecognized-meta warnings never change the exit code, but any incomplete-meta
+// skip (IncompleteSkipped > 0) makes the command exit 1 after the rest of the
+// batch is still normalized (T-0018, also with --dry-run); a store failure is
+// "ticket: <error>" and exit 1.
 func cmdNormalize(st *store.Store, f normalizeFlags, lang domain.Lang, stdout, stderr io.Writer) int {
 	res, err := st.Normalize(store.NormalizeOptions{ProjectFilter: f.project, DryRun: f.dryRun})
 	logParseWarnings(st, res.Warnings)
@@ -75,6 +78,9 @@ func cmdNormalize(st *store.Store, f normalizeFlags, lang domain.Lang, stdout, s
 		} else {
 			fmt.Fprintf(stderr, "ticket: %v\n", err)
 		}
+		return exitError
+	}
+	if res.IncompleteSkipped > 0 {
 		return exitError
 	}
 	return exitOK

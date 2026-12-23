@@ -21,10 +21,15 @@ type NormalizeOptions struct {
 
 // NormalizeResult is the outcome of one Normalize run: the absolute paths
 // that were rewritten, in traversal order (with DryRun — the paths that
-// WOULD be rewritten), plus the non-fatal parse and guard notices.
+// WOULD be rewritten), plus the non-fatal parse and guard notices and the
+// count of files skipped for incomplete metadata (IncompleteSkipped).
 type NormalizeResult struct {
 	Changed  []string
 	Warnings []ParseWarning
+	// IncompleteSkipped counts files skipped by the incomplete-meta guard
+	// (zero Created or an empty required field); the CLI turns a non-zero
+	// count into exit code 1 after the whole batch has been processed (T-0018).
+	IncompleteSkipped int
 }
 
 // Normalize rewrites every ticket in s.Dir, s.Dir/archive and
@@ -39,7 +44,9 @@ type NormalizeResult struct {
 // DryRun opens nothing writable and takes no lock, so it also works on a
 // read-only tickets directory; a real run holds the per-store advisory lock
 // once for the whole traversal. A write failure aborts the run, and
-// NormalizeResult.Changed then holds the paths already rewritten.
+// NormalizeResult.Changed then holds the paths already rewritten. Files
+// skipped for incomplete metadata are counted in IncompleteSkipped (also
+// under DryRun) without aborting the walk.
 func (s *Store) Normalize(o NormalizeOptions) (NormalizeResult, error) {
 	if o.DryRun {
 		return s.normalizeLocked(o)
@@ -138,6 +145,9 @@ func (s *Store) normalizeOneLocked(p string, e fileEntry, o NormalizeOptions, re
 	res.Warnings = append(res.Warnings, journalDupWarnings(e.Name, tk)...)
 	if reason := normalizeRenderable(tk, raw); reason != "" {
 		res.Warnings = append(res.Warnings, ParseWarning{Name: e.Name, Err: normalizeGuardErr(reason), Reason: reason})
+		if reason == reasonIncompleteMeta {
+			res.IncompleteSkipped++
+		}
 		return nil
 	}
 	// Canonicalization renders the normalized semantic view, not the

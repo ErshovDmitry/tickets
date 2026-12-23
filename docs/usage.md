@@ -355,6 +355,7 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       -P limits the run to one project (exact match, case-sensitive);
       --dry-run prints the paths that would be rewritten and rewrites no ticket files (opening the store still sweeps orphaned .tmp files of finished writers);
       files the command will not fix are skipped with a warning (old "- Status:" labels, incomplete metadata);
+      if any file is skipped for incomplete metadata the run exits 1 (the other files are still normalized);
       deleted tickets are rewritten in place too (walk order: main, then archive, then deleted)
   ticket update-check
       newer release on GitHub? (explicit; never automatic); per-user cache (24 h), 1 h backoff; offline-safe: failure never blocks other commands
@@ -466,7 +467,7 @@ ticket normalize                # rewrite them in place
 
 - Only files whose bytes differ from the canonical render are rewritten; the file name never changes and no journal line is appended.
 - The file name is authoritative (V19): a status line in the body that disagrees with the name is rendered to the name's status, silently and without a journal entry.
-- Two guards skip a file with a warning on stderr and leave it byte-identical: bash-era label lines the parser cannot reproduce (`- Статус:`, also indented or with a `*`/`+` bullet, and with a space before the colon), and incomplete metadata (empty type/priority/project, blank title, zero created date).
+- Two guards skip a file with a warning on stderr and leave it byte-identical: bash-era label lines the parser cannot reproduce (`- Статус:`, also indented or with a `*`/`+` bullet, and with a space before the colon), and incomplete metadata (empty type/priority/project, blank title, zero created date). Any incomplete-metadata skip makes the run exit 1 after the remaining files are normalized (also with `--dry-run`); bash-era label skips alone still exit 0.
 - `-P <project>` limits the run to one project (exact, case-sensitive). Duplicate numbers are reported like `list` does, both files are migrated and the exit code stays 0 — `normalize` never returns 2.
 - Deleted tickets are normalised in place as well: the walk order is main → archive → deleted, an unreadable or invalid deleted file is skipped with the same warning an archived one gets, and the file name stays authoritative. `--dry-run` rewrites no ticket file, deleted files included.
 - `--dry-run` takes no lock and no write probe, so it also works on a read-only `tickets/` directory.
