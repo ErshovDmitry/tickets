@@ -13,10 +13,13 @@ import (
 var ErrLockSwap = errors.New("lock: lock file keeps being replaced")
 
 const (
-	swapBudget    = 2 * time.Second
 	swapBaseDelay = 20 * time.Millisecond
 	swapMaxDelay  = 400 * time.Millisecond
 )
+
+// WHY: a var, not a const, so tests can shrink the retry budget instead of
+// waiting seconds of real time; only sequential tests may override it.
+var swapBudget = 2 * time.Second
 
 var (
 	swapNow    = time.Now

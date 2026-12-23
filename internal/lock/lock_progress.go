@@ -142,6 +142,40 @@ func (l *Locker) stopProgress() {
 	})
 }
 
+// WHY: acquireTry is a var, not a direct tryAcquire call, so tests can inject
+// a transient or permanent ErrLockSwap without racing a real inode
+// replacement; only sequential tests may override it.
+var acquireTry = tryAcquire
+
+// WHY: the swap retry window opens on the first observed ErrLockSwap and never
+// moves, so holder progress can neither extend nor mask it.
+type swapRetry struct {
+	err      error
+	deadline time.Time
+}
+
+func (r *swapRetry) note(err error) {
+	if r.err == nil {
+		r.deadline = time.Now().Add(swapBudget)
+	}
+	r.err = err
+}
+
+func (r *swapRetry) exhausted() bool {
+	return r.err != nil && !time.Now().Before(r.deadline)
+}
+
+func acquireOnce(path string, timeout time.Duration) (*Locker, error) {
+	lk, err := acquireTry(path)
+	if err == nil {
+		return lk, nil
+	}
+	if errors.Is(err, ErrLocked) {
+		return nil, stillHeld(path, timeout)
+	}
+	return nil, err
+}
+
 // AcquireLocked is the Locker-returning form of AcquireTimeout: it spins
 // on non-blocking attempts until the lock is granted or the deadline
 // passes, sleeping at most pollInterval between attempts. The first
@@ -154,32 +188,30 @@ func (l *Locker) stopProgress() {
 // in total (T-0226). A lock held by a non-heartbeating peer (an older
 // binary, or one stuck before the heartbeat starts) therefore still
 // expires on the plain timeout.
+//
+// WHY: a detected swap (ErrLockSwap) is retried within a swapBudget-sized
+// window counted from the first swap; once that window is exhausted the
+// ErrLockSwap error is returned as is, never converted into ErrLocked and
+// never masked by a progress extension.
 func AcquireLocked(path string, timeout time.Duration) (*Locker, error) {
 	if timeout <= 0 {
-		// Single-attempt mode: never sleep, never retry.
-		lk, err := tryAcquire(path)
-		if err == nil {
-			return lk, nil
-		}
-		if errors.Is(err, ErrLocked) {
-			return nil, stillHeld(path, timeout)
-		}
-		return nil, err
+		return acquireOnce(path, timeout)
 	}
 	now := time.Now()
 	deadline := now.Add(timeout)
 	patienceCap := now.Add(time.Duration(progressCapFactor) * timeout)
 	var last *progressMark
+	var swaps swapRetry
 	for attempt := 0; ; attempt++ {
+		if swaps.exhausted() {
+			return nil, swaps.err
+		}
 		if attempt > 0 {
 			d := time.Until(deadline)
 			if d <= 0 {
 				return nil, stillHeld(path, timeout)
 			}
-			if d > pollInterval {
-				d = pollInterval
-			}
-			time.Sleep(d)
+			time.Sleep(min(d, pollInterval))
 		}
 		if cur, err := statProgress(path); err == nil {
 			if last != nil && cur.progressed(last) {
@@ -192,9 +224,13 @@ func AcquireLocked(path string, timeout time.Duration) (*Locker, error) {
 			}
 			last = cur
 		}
-		lk, err := tryAcquire(path)
+		lk, err := acquireTry(path)
 		if err == nil {
 			return lk, nil
+		}
+		if errors.Is(err, ErrLockSwap) {
+			swaps.note(err)
+			continue
 		}
 		if !errors.Is(err, ErrLocked) {
 			return nil, err

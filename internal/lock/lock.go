@@ -106,12 +106,16 @@ func Acquire(path string) (release func() error, err error) {
 // full-jitter backoff (capped by swapMaxDelay and remaining budget) and
 // reopens path. When swapBudget is exhausted it returns an error wrapping
 // ErrLockSwap; a stat failure other than ENOENT is a hard error.
+//
+// WHY: the budget is sized from the FIRST detected swap, so time spent
+// blocking in lockExclusive waiting for a live holder never eats the retry
+// budget.
 func acquireVia(path string, open func(string) (*os.File, error), progress bool) (*Locker, error) {
 	f, err := open(path)
 	if err != nil {
 		return nil, err
 	}
-	start := swapNow()
+	var deadline time.Time
 	for attempt := 0; ; attempt++ {
 		if lockErr := lockExclusive(f); lockErr != nil {
 			_ = f.Close()
@@ -131,7 +135,10 @@ func acquireVia(path string, open func(string) (*os.File, error), progress bool)
 		}
 		_ = unlock(f)
 		_ = f.Close()
-		remaining := swapBudget - swapNow().Sub(start)
+		if deadline.IsZero() {
+			deadline = swapNow().Add(swapBudget)
+		}
+		remaining := deadline.Sub(swapNow())
 		if remaining <= 0 {
 			return nil, fmt.Errorf("%w: %s: gave up after %d attempts in %s", ErrLockSwap, path, attempt+1, swapBudget)
 		}
