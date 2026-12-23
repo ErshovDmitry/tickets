@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,9 +16,12 @@ import (
 )
 
 const (
-	lockSwapWait     = 5 * time.Second
-	lockSwapFilePerm = 0o600
+	lockSwapWait        = 5 * time.Second
+	lockSwapFilePerm    = 0o600
+	maxLockSwapAttempts = 10
 )
+
+var errLockSwapTimeout = errors.New("timed out waiting for held .lock to swap")
 
 func replaceHeldLock(lockPath string) error {
 	deadline := time.Now().Add(lockSwapWait)
@@ -39,7 +43,7 @@ func replaceHeldLock(lockPath string) error {
 		}
 		return nil
 	}
-	return errors.New("timed out waiting for held .lock to swap")
+	return errLockSwapTimeout
 }
 
 func runTicketForLockTest(dir string, lang domain.Lang, args ...string) (int, string, string) {
@@ -72,6 +76,49 @@ func resolveStoreDir(t *testing.T, path string) string {
 	return resolved
 }
 
+func assertSwappedSetWarns(t *testing.T, lang domain.Lang, wantCleanOut string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot unlink an open lock file")
+	}
+	wantWarn := domain.WarnLockRaced(lang) + "\n"
+	var attempts []string
+	for attempt := 1; attempt <= maxLockSwapAttempts; attempt++ {
+		dir := resolveStoreDir(t, t.TempDir())
+		seedTicketForLockTest(t, dir, lang)
+		swapped := make(chan error, 1)
+		go func() { swapped <- replaceHeldLock(filepath.Join(dir, ".lock")) }()
+		code, out, errOut := runTicketForLockTest(dir, lang, "set", "1", "wip", "swap")
+		serr := <-swapped
+		gotOut := strings.ReplaceAll(out, dir, "<DIR>")
+		// WHY: a descheduled swapper can land its rename after StillValid
+		// (or never see ErrLocked before the CLI releases the lock), so a
+		// silent run with a clean exit is a missed timing window, retried
+		// on a fresh store; any other mismatch fails immediately (T-0033).
+		if serr != nil && !errors.Is(serr, errLockSwapTimeout) {
+			t.Fatalf("attempt %d: lock swap observer: %v", attempt, serr)
+		}
+		if code != exitOK {
+			t.Fatalf("attempt %d swapped set: rc=%d, want 0; stderr=%q", attempt, code, errOut)
+		}
+		if gotOut != wantCleanOut {
+			t.Fatalf("attempt %d swapped set stdout=%q, want unchanged clean stdout %q", attempt, gotOut, wantCleanOut)
+		}
+		if errOut == wantWarn && strings.Count(errOut, "\n") == 1 {
+			if serr != nil {
+				t.Fatalf("attempt %d: warning printed but lock swap observer failed: %v", attempt, serr)
+			}
+			t.Logf("swapped set (%s) on attempt %d: rc=%d stderr=%q stdout=%q", lang, attempt, code, errOut, out)
+			return
+		}
+		if errOut != "" {
+			t.Fatalf("attempt %d swapped set: stderr=%q, want exact single line %q", attempt, errOut, wantWarn)
+		}
+		attempts = append(attempts, fmt.Sprintf("attempt %d: rc=%d stderr=%q observer_err=%v", attempt, code, errOut, serr))
+	}
+	t.Fatalf("swapped set (%s): lock swap missed StillValid window in all %d attempts:\n%s", lang, maxLockSwapAttempts, strings.Join(attempts, "\n"))
+}
+
 func TestLockRacedWarningOnSet(t *testing.T) {
 	cfgRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(cfgRoot, "xdg"))
@@ -86,28 +133,7 @@ func TestLockRacedWarningOnSet(t *testing.T) {
 	wantCleanOut := strings.ReplaceAll(cleanOut, cleanDir, "<DIR>")
 	for _, lang := range []domain.Lang{domain.LangEN, domain.LangRU} {
 		t.Run("swapped lock "+string(lang), func(t *testing.T) {
-			if runtime.GOOS == "windows" {
-				t.Skip("Windows cannot unlink an open lock file")
-			}
-			dir := resolveStoreDir(t, t.TempDir())
-			seedTicketForLockTest(t, dir, lang)
-			swapped := make(chan error, 1)
-			go func() { swapped <- replaceHeldLock(filepath.Join(dir, ".lock")) }()
-			code, out, errOut := runTicketForLockTest(dir, lang, "set", "1", "wip", "swap")
-			if serr := <-swapped; serr != nil {
-				t.Fatalf("lock swap observer: %v", serr)
-			}
-			wantWarn := domain.WarnLockRaced(lang) + "\n"
-			if code != exitOK {
-				t.Fatalf("swapped set: rc=%d, want 0; stderr=%q", code, errOut)
-			}
-			if errOut != wantWarn || strings.Count(errOut, "\n") != 1 {
-				t.Fatalf("swapped set: stderr=%q, want exact single line %q", errOut, wantWarn)
-			}
-			if gotOut := strings.ReplaceAll(out, dir, "<DIR>"); gotOut != wantCleanOut {
-				t.Fatalf("swapped set stdout=%q, want unchanged clean stdout %q", gotOut, wantCleanOut)
-			}
-			t.Logf("swapped set (%s): rc=%d stderr=%q stdout=%q", lang, code, errOut, out)
+			assertSwappedSetWarns(t, lang, wantCleanOut)
 		})
 	}
 	t.Run("intact lock prints no warning", func(t *testing.T) {
