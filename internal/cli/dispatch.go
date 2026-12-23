@@ -51,7 +51,7 @@ func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang
 	// and normalize --dry-run use NewReadOnly.
 	var st *store.Store
 	var err error
-	if cmd == "new" || cmd == "set" || cmd == "archive" || cmd == "recover" || cmd == "delete" || cmd == "edit" || cmd == "comment" || cmd == "section" || cmd == "normalize" && !nf.dryRun {
+	if isMutatingCommand(cmd) || cmd == "normalize" && !nf.dryRun {
 		st, err = store.New(dir, store.WithLogger(lg), store.WithToolVersion(version))
 	} else { // list, show, normalize --dry-run
 		st, err = store.NewReadOnly(dir, store.WithLogger(lg))
@@ -80,35 +80,50 @@ func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang
 	// basename, computed by paths.ResolveStore (plan §3).
 	project := resolved.Project
 	var code int
-	switch cmd {
-	case "new":
-		code = cmdNew(st, args, who, project, lang, stdout, stderr)
-	case "list":
-		code = cmdList(st, args, who, project, lang, stdout, stderr)
-	case "search":
-		code = cmdSearch(st, args, who, project, lang, stdout, stderr)
-	case "show":
-		code = cmdShow(st, args, who, project, lang, stdout, stderr)
-	case "set":
-		code = cmdSet(st, args, who, project, lang, stdout, stderr)
-	case "recover":
-		code = cmdRecover(st, args, who, project, lang, stdout, stderr)
-	case "delete":
-		code = cmdDelete(st, args, who, project, lang, stdout, stderr)
-	case "edit":
-		code = cmdEdit(st, args, who, project, lang, stdout, stderr)
-	case "comment":
-		code = cmdComment(st, args, who, project, lang, stdout, stderr)
-	case "section":
-		code = cmdSection(st, args, who, project, lang, stdout, stderr)
-	case "normalize":
+	if cmd == "normalize" {
 		code = cmdNormalize(st, nf, lang, stdout, stderr)
-	default: // "archive"
-		code = cmdArchive(st, args, who, project, lang, stdout, stderr)
+	} else {
+		code = storeHandlerFor(cmd)(st, args, who, project, lang, stdout, stderr)
 	}
 	lg.Info("command.done", "command", cmd, "code", code)
 	warnLockRaced(st, code, lang, stderr)
 	return code
+}
+
+type storeHandler func(st *store.Store, args []string, who, project string, lang domain.Lang, stdout, stderr io.Writer) int
+
+var storeHandlers = map[string]storeHandler{
+	"new":     cmdNew,
+	"list":    cmdList,
+	"search":  cmdSearch,
+	"show":    cmdShow,
+	"set":     cmdSet,
+	"recover": cmdRecover,
+	"delete":  cmdDelete,
+	"edit":    cmdEdit,
+	"comment": cmdComment,
+	"section": cmdSection,
+	"archive": cmdArchive,
+}
+
+func isStoreCommand(cmd string) bool {
+	_, ok := storeHandlers[cmd]
+	return cmd == "normalize" || ok
+}
+
+func storeHandlerFor(cmd string) storeHandler {
+	if h, ok := storeHandlers[cmd]; ok {
+		return h
+	}
+	return cmdArchive
+}
+
+func isMutatingCommand(cmd string) bool {
+	switch cmd {
+	case "new", "set", "archive", "recover", "delete", "edit", "comment", "section":
+		return true
+	}
+	return false
 }
 
 // resolveDispatchStore resolves the tickets dir for an ordinary command via
