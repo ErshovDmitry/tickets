@@ -77,6 +77,10 @@ Command shapes at a glance:
 
 Environment variables (`TICKETS_DIR`, `TICKET_WHO`, `TICKET_LANG`, `TICKET_LOCK_TIMEOUT`, `TICKET_LOG`) and the global `-C` / `--tickets-dir` flag: [configuration.md](configuration.md).
 
+### Title input
+
+- A whitespace-only title, a leading `-` or a control character — C0 (0x00–0x1F except TAB), DEL (0x7F), a C1 control (0x80–0x9F) or a malformed UTF-8 byte — is refused (exit 1) with the localized "title contains control characters" message and no ticket file created. TAB and multi-byte UTF-8 (emoji, Cyrillic) are allowed. `edit --title` applies the same rule with the same message.
+
 ### Details input (`-d`)
 
 - Plain text — used literally.
@@ -376,7 +380,7 @@ ticket edit 7 --title "New title" --type ENH --priority high --project otherproj
 ```
 
 - Four fields only, long flags only, split form only: `--title <title>`, `--type BUG|OPS|TD|ENH`, `--priority low|normal|high`, `--project <project>`. The glued `--title=value` form is NOT recognised and there are no short flags. The number must come first; an unknown flag, a missing value or an extra positional argument is exit 1, and so is a call without any field.
-- Values are validated before anything is written: an invalid type or priority, a whitespace-only title or project, or a leading dash in the title is exit 1 with no write. `--title` rejects C0 control characters (except TAB) and DEL as in `new` (the "title contains control characters" message) and additionally C1 controls (0x80–0x9F) or invalid UTF-8 (the "edit value" message); `--project` rejects any C0 control (except TAB), DEL, C1 or invalid UTF-8 with that same "edit value" message (journal injection). TAB and multi-byte UTF-8 (emoji, Cyrillic) are allowed.
+- Values are validated before anything is written: an invalid type or priority, a whitespace-only title or project, or a leading dash in the title is exit 1 with no write. `--title` rejects C0 control characters (except TAB), DEL, C1 controls (0x80–0x9F) and invalid UTF-8 with the same "title contains control characters" message as `new`; `--project` rejects the same set with the "edit value" message (journal injection). TAB and multi-byte UTF-8 (emoji, Cyrillic) are allowed.
 - Every explicitly passed value that equals the current one rejects the WHOLE operation with exit 1 and writes nothing — even when the other fields would change. Success is silent: exit 0, nothing on stdout or stderr — unless `.lock` was replaced while held during the mutation, in which case one warning line goes to stderr with exit code still `0` and stdout unchanged (on Windows the scenario is unreachable, `LockRaced()` is always `false`, and no warning is printed).
 - Each changed field appends its own journal line `<field>: old → new` in the fixed order title, type, priority, project, under one timestamp and one author; the status transition of the line is the current status (From = To), so values containing parentheses round-trip.
 - Changing the title rewrites the H1; the Summary section is updated only when it was empty or still equal to the old title (the default) — a custom Summary is preserved.

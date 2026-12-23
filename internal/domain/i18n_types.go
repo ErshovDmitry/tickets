@@ -120,7 +120,7 @@ type dict struct {
 	// T-0187: `ticket edit` messages. Placeholder counts are validated in
 	// loadDict (i18n_dict_rules.go); runtime access goes through getDict.
 	errEditUnknownFlag  string // 1 %s: the offending flag argument
-	errEditFieldNewline string // no placeholders (title/project CR/LF)
+	errEditFieldNewline string // no placeholders (project/journal field line breaks or control chars)
 	errEditAlreadyField string // 1 %d: number; 2 %s: field name, quoted value
 	errProjectEmpty     string // no placeholders (whitespace-only project)
 

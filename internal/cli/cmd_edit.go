@@ -122,11 +122,9 @@ func parseEditFlags(args []string, lang domain.Lang, stderr io.Writer) (editFlag
 // rejecting bad values BEFORE any store I/O (C1 order: type, priority,
 // title, project). Type/priority go through typeByName/priorityByName and
 // the shared invalid messages — never the raw Parse* errors. Title follows
-// the `new` rules (whitespace-only, CTL, dash-prefix); a whitespace-only
-// project gets its own message; journal-unsafe characters in the project
-// value (or C1/invalid UTF-8 in the title) would corrupt the journal and
-// get the edit-specific newline/control error (title CR/LF is already
-// covered by the CTL rule, as in `new`).
+// the `new` rules (whitespace-only, dash-prefix, journal-unsafe characters
+// reported as ErrTitleCTL); a whitespace-only project gets its own message
+// and a journal-unsafe project value gets ErrEditFieldNewline.
 func validateEditFlags(f editFlags, lang domain.Lang, stderr io.Writer) (store.EditOptions, bool) {
 	var opts store.EditOptions
 	if f.typ != nil {
@@ -151,12 +149,8 @@ func validateEditFlags(f editFlags, lang domain.Lang, stderr io.Writer) (store.E
 			fmt.Fprintln(stderr, domain.ErrTitleEmpty(lang))
 			return opts, false
 		}
-		if domain.ContainsCTL(title) {
-			fmt.Fprintln(stderr, domain.ErrTitleCTL(lang))
-			return opts, false
-		}
 		if store.JournalUnsafe(title) {
-			fmt.Fprintln(stderr, domain.ErrEditFieldNewline(lang))
+			fmt.Fprintln(stderr, domain.ErrTitleCTL(lang))
 			return opts, false
 		}
 		if strings.HasPrefix(title, "-") {

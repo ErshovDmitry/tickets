@@ -18,9 +18,9 @@ func NoTickets(lang Lang, filter string) string {
 }
 
 // ErrTitleCTL returns the localized rejection message for a ticket title
-// containing a C0 control character (0x00–0x1F except TAB) or DEL (0x7F)
-// (T-0075): `new` prints it before any file is created, because such bytes
-// corrupt the H1 and the terminal.
+// that cannot be written verbatim: a C0 control character (0x00–0x1F except
+// TAB), DEL (0x7F), a C1 control (0x80–0x9F) or invalid UTF-8 (store.JournalUnsafe).
+// `new` and `edit --title` print it before any file is mutated.
 func ErrTitleCTL(lang Lang) string {
 	return getDict(lang).errTitleCTL
 }
@@ -38,10 +38,10 @@ func ContainsCTL(s string) bool {
 }
 
 // ErrJournalNewline returns the localized rejection message for a
-// journal input (comment or TICKET_WHO) carrying CR or LF (T-0065):
-// `set` and `archive` print it before any file is mutated, because
-// the journal is line-oriented and an embedded newline would forge a
-// journal entry.
+// journal input (comment or TICKET_WHO) carrying a line break or control
+// character (T-0065, widened by T-0010): `set`, `archive`, `comment` and
+// `section set` print it before any file is mutated, because the journal
+// is line-oriented and rendered verbatim.
 func ErrJournalNewline(lang Lang) string {
 	return getDict(lang).errJournalNewline
 }

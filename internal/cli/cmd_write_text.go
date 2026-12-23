@@ -255,6 +255,10 @@ func jsonErrorOffset(err error) int64 {
 // refusal, the hinted not-found report, read-only, or the generic store line.
 // secArg names the offending section for the not-editable case ("" for comment).
 func writeError(st *store.Store, stderr io.Writer, lang domain.Lang, numArg, secArg string, err error) int {
+	if journalErr, _ := errors.AsType[*store.ErrInvalidJournalInput](err); journalErr != nil {
+		fmt.Fprintln(stderr, domain.ErrJournalNewline(lang))
+		return exitError
+	}
 	var amb *store.AmbiguousNumberError
 	var heading *store.PayloadHeadingError
 	var notEditable *store.SectionNotEditableError
