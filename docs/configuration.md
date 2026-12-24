@@ -169,6 +169,11 @@ Opening a store — read-only commands included — sweeps those directories bes
 - **This host's directory** (`<dir>/.tmp/<own-tag>/`): the pid rules — a `.tmp` of the current process is never touched, a `.tmp` whose creator is provably gone is removed, a `.tmp` of a live creator is kept, and a `.tmp` the platform cannot judge is removed once it is older than 30 minutes.
 - **Another host's directory** (`<dir>/.tmp/<other-tag>/`): only the age decides — a `.tmp` older than 7 days is removed, a fresher one is kept even when its pid does not exist on this machine. A foreign directory that ended up empty is removed best-effort.
 - **Legacy flat files** (a `.tmp` lying directly in `<dir>`, written by a binary that tagged no host): treated as foreign, so the same 7-day age rule applies. Their pid proves nothing, because such a file may belong to another machine.
+- **A file directly in `.tmp/`** (not in any host directory): the same 7-day age rule, for the same reason — it carries no host tag, so its pid proves nothing. Nothing writes there today; the rule exists so a future writer cannot leak files that would never be swept.
+
+Neither the sweep nor a write ever follows a symlink: if `<dir>/.tmp` or a host directory under it exists but is not a real directory (a symlink or a regular file), the sweep does not enter it — it reports `store.tmp.cleanup.failed` for that path and leaves the tree behind it untouched — and the write fails with `ErrTmpDirInvalid` before creating anything. A symlinked entry inside a host directory is neither entered nor unlinked.
+
+**Equal hostnames.** Two hosts whose normalised hostnames are equal share `<dir>/.tmp/<tag>/` and therefore apply their own pid rules to each other's files: a pid that is dead on one machine is removed while the other machine is still writing. That is the pre-T-0025 behaviour for the whole store, now confined to colliding tags; the accepted residual risk is recorded in [docs/security-accepted-risks.md](security-accepted-risks.md) §(f).
 
 The per-host layout exists because the tickets directory may live on a shared network filesystem (NFS, SMB, a mounted directory in a fleet): the pid of another host cannot be probed locally, so judging a foreign writer dead deletes a file that is still being written (T-0025). Ticket files are never touched by the sweep.
 

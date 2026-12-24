@@ -96,6 +96,78 @@ const (
 // as timeNow), so a test can pin the tag without touching the real host.
 var osHostname = os.Hostname
 
+// Swappable os primitives of the tmp directory and the tmp file (same hook
+// idiom as linkFile & co.), so a test can drive the window between the
+// directory creation and the O_EXCL open.
+var (
+	tmpMkdirAll = os.MkdirAll
+	tmpOpenFile = os.OpenFile
+)
+
+// ErrTmpDirInvalid reports a <dir>/.tmp path — the root or a host directory
+// under it — that exists but is not a real directory (a symlink or a regular
+// file). os.MkdirAll silently passes on a symlink pointing at a directory, so
+// writing through one lands ticket bodies outside TICKETS_DIR and sweeping
+// through one deletes foreign files. The path is rejected outright; use
+// errors.Is to test. T-0025.
+var ErrTmpDirInvalid = errors.New("tmp dir is not a directory")
+
+// requireRealDir Lstats path (never Stat, which resolves a symlink) and
+// rejects anything that exists but is not a real directory. An absent path is
+// fine: the caller creates it.
+func requireRealDir(path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("store: tmp dir %s: %w", path, err)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("store: tmp dir %s: %w", path, ErrTmpDirInvalid)
+	}
+	return nil
+}
+
+// ensureTmpDir validates <dir>/.tmp and the host directory under it, then
+// creates the host directory.
+//
+// Accepted residual: the TOCTOU window between the Lstat and the MkdirAll —
+// the same containment rationale as validArchiveDir (T-0078): planting that
+// symlink needs write access to the tickets directory, which already grants
+// ticket corruption, and every write through this path runs under the store
+// flock.
+func ensureTmpDir(dir, tmpDir string) error {
+	if err := requireRealDir(filepath.Join(dir, tmpRootName)); err != nil {
+		return err
+	}
+	if err := requireRealDir(tmpDir); err != nil {
+		return err
+	}
+	if err := tmpMkdirAll(tmpDir, tmpDirPerm); err != nil {
+		return fmt.Errorf("store: tmp dir %s: %w", tmpDir, err)
+	}
+	return nil
+}
+
+// openTmp creates tmpPath with O_CREATE|O_EXCL. WHY: a sweep on another host
+// can remove the empty host directory between the MkdirAll and this open, so
+// an ENOENT re-validates and re-creates the directory and retries exactly
+// once — a directory that keeps vanishing fails the write instead of looping.
+func openTmp(dir, tmpDir, tmpPath string) (*os.File, error) {
+	f, err := tmpOpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, tmpFilePerm)
+	if err == nil {
+		return f, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return f, err
+	}
+	if derr := ensureTmpDir(dir, tmpDir); derr != nil {
+		return nil, derr
+	}
+	return tmpOpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, tmpFilePerm)
+}
+
 // hostTmpTag returns the name of this host's directory inside <dir>/.tmp.
 func hostTmpTag() string {
 	name, err := osHostname()
@@ -143,14 +215,14 @@ func isHostTagRune(r rune) bool {
 // success.
 func (s *Store) writeTmp(n int, next domain.Status, body []byte, dir string) (string, error) {
 	tmpDir := filepath.Join(dir, tmpRootName, hostTmpTag())
-	if err := os.MkdirAll(tmpDir, tmpDirPerm); err != nil {
-		return "", fmt.Errorf("store: tmp dir %s: %w", tmpDir, err)
+	if err := ensureTmpDir(dir, tmpDir); err != nil {
+		return "", err
 	}
 	var lastErr error
 	for attempt := 0; attempt < MaxTmpAttempts; attempt++ {
 		tmpName := fmt.Sprintf(".T-%04d-%s.%d-%d.md.tmp", n, next, os.Getpid(), tmpStamp())
 		tmpPath := filepath.Join(tmpDir, tmpName)
-		tf, terr := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, tmpFilePerm)
+		tf, terr := openTmp(dir, tmpDir, tmpPath)
 		if terr != nil {
 			if errors.Is(terr, fs.ErrExist) {
 				lastErr = terr

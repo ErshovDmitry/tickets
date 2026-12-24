@@ -95,8 +95,16 @@ func (s *Store) sweepLegacyTmp(dir string, entries []os.DirEntry) int {
 
 // sweepHostTmp sweeps every host directory under the .tmp root and drops the
 // foreign ones that ended up empty. The root itself is left in place: it is
-// the layout, not an artefact.
+// the layout, not an artefact. A root that is not a real directory (a symlink
+// or a regular file) is never entered — os.ReadDir follows a symlink, so the
+// sweep would delete files outside TICKETS_DIR (T-0025).
 func (s *Store) sweepHostTmp(root string) int {
+	if err := requireRealDir(root); err != nil {
+		// WHY: no scan path reports the .tmp root, so the sweep is the only
+		// place that can; it warns and never enters the path.
+		s.Logger().Warn(tmpCleanupFailedEvent, "path", root, "error", err.Error())
+		return 0
+	}
 	entries, err := readDir(root)
 	if err != nil {
 		return 0
@@ -104,15 +112,26 @@ func (s *Store) sweepHostTmp(root string) int {
 	own := hostTmpTag()
 	removed := 0
 	for _, de := range entries {
-		if !de.IsDir() {
+		path := filepath.Join(root, de.Name())
+		if de.Type()&fs.ModeSymlink != 0 {
+			// WHY: a symlink entry is neither descended into nor removed — the
+			// sweep only ever touches what writeTmp created.
 			continue
 		}
-		hostDir := filepath.Join(root, de.Name())
-		removed += s.sweepHostDir(hostDir, de.Name() == own)
+		if !de.IsDir() {
+			// WHY: a file lying directly in .tmp/ carries no host tag, so its
+			// pid proves nothing and only the age decides, exactly like a
+			// legacy flat file in <dir>.
+			if _, ok := tmpCreatorPID(de.Name()); ok && tmpAgedOut(de) && s.removeTmpFile(path) {
+				removed++
+			}
+			continue
+		}
+		removed += s.sweepHostDir(path, de.Name() == own)
 		if de.Name() != own {
 			// WHY: os.Remove refuses a non-empty directory, so a foreign host
 			// still writing keeps its directory and only a truly empty one goes.
-			_ = os.Remove(hostDir)
+			_ = os.Remove(path)
 		}
 	}
 	return removed
@@ -128,7 +147,9 @@ func (s *Store) sweepHostDir(dir string, own bool) int {
 	removed := 0
 	for _, de := range entries {
 		pid, ok := tmpCreatorPID(de.Name())
-		if !ok {
+		if !ok || de.Type()&fs.ModeSymlink != 0 {
+			// WHY: a symlinked entry is not a writeTmp artefact; unlinking a
+			// foreign link is not the sweep's job.
 			continue
 		}
 		if own && !s.tmpOrphaned(de, pid) {

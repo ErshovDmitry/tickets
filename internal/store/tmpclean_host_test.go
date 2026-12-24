@@ -7,6 +7,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -118,6 +119,85 @@ func TestNew_SweepLegacyTmpOnlyByAge(t *testing.T) {
 	}
 }
 
+// plantAged plants a writeTmp-shaped file in dir that the age rule removes.
+func plantAged(t *testing.T, dir string, frozen time.Time) string {
+	t.Helper()
+	path := plantIn(t, dir, spawnDeadPID(t))
+	setMtime(t, path, frozen.Add(-tmpForeignAge-time.Second))
+	return path
+}
+
+// assertCleanupRecord pins the single store.tmp.cleanup record of a sweep:
+// exactly one record, on dir, carrying the removed count.
+func assertCleanupRecord(t *testing.T, rec *logRecorder, dir, wantRemoved string) {
+	t.Helper()
+	got := rec.find(tmpCleanupEvent)
+	if len(got) != 1 {
+		t.Fatalf("cleanup records = %v, want exactly one for %s", rec.all(), dir)
+	}
+	if got[0].attrs["removed"] != wantRemoved || got[0].attrs["path"] != dir {
+		t.Errorf("cleanup record = %v, want removed=%s path=%s", got[0], wantRemoved, dir)
+	}
+}
+
+// makeTmpRoot creates and returns dir's .tmp root.
+func makeTmpRoot(t *testing.T, dir string) string {
+	t.Helper()
+	root := filepath.Join(dir, tmpRootName)
+	must(t, os.MkdirAll(root, tmpDirPerm))
+	return root
+}
+
+// TestNew_SweepCountsRemovedPerSource pins the removed counter of the
+// store.tmp.cleanup record for every source the sweep counts — a legacy flat
+// file, a file lying directly in .tmp/, a host directory — alone and summed,
+// so a dropped or negated term cannot hide behind a file that vanished.
+func TestNew_SweepCountsRemovedPerSource(t *testing.T) {
+	cases := []struct {
+		name  string
+		plant func(t *testing.T, dir string, frozen time.Time)
+		want  string
+	}{
+		{"legacy flat only", func(t *testing.T, dir string, frozen time.Time) {
+			plantAged(t, dir, frozen)
+		}, "1"},
+		{"file in .tmp root only", func(t *testing.T, dir string, frozen time.Time) {
+			plantAged(t, makeTmpRoot(t, dir), frozen)
+		}, "1"},
+		{"one host dir only", func(t *testing.T, dir string, frozen time.Time) {
+			plantAged(t, foreignTmpDir(t, dir, "other-host"), frozen)
+		}, "1"},
+		{"two host dirs", func(t *testing.T, dir string, frozen time.Time) {
+			plantAged(t, foreignTmpDir(t, dir, "host-a"), frozen)
+			plantAged(t, foreignTmpDir(t, dir, "host-b"), frozen)
+		}, "2"},
+		{"legacy flat and file in .tmp root", func(t *testing.T, dir string, frozen time.Time) {
+			plantAged(t, dir, frozen)
+			plantAged(t, makeTmpRoot(t, dir), frozen)
+		}, "2"},
+		{"legacy flat and host dir", func(t *testing.T, dir string, frozen time.Time) {
+			plantAged(t, dir, frozen)
+			plantAged(t, foreignTmpDir(t, dir, "other-host"), frozen)
+		}, "2"},
+		{"only one of two sources", func(t *testing.T, dir string, frozen time.Time) {
+			plantAged(t, dir, frozen)
+			plantIn(t, foreignTmpDir(t, dir, "other-host"), spawnDeadPID(t))
+		}, "1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			frozen := frozenClock(t)
+			tc.plant(t, dir, frozen)
+			rec := &logRecorder{}
+			if _, err := New(dir, WithLogger(slog.New(rec))); err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			assertCleanupRecord(t, rec, dir, tc.want)
+		})
+	}
+}
+
 func TestWriteTmp_CreatesHostDirectory(t *testing.T) {
 	s, dir := newStore(t)
 	tmpPath, err := s.writeTmp(1, "open", []byte("body"), dir)
@@ -150,6 +230,7 @@ func TestHostTmpTag_NormalizesHostname(t *testing.T) {
 	}{
 		{"Build-01", "build-01"},
 		{"node_1.local-2", "node_1.local-2"},
+		{"Zulu-09", "zulu-09"},
 		{"HOST A/B", "host_a_b"},
 		{"", tmpTagUnknown},
 	}

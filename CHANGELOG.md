@@ -29,6 +29,9 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 ### Fixed
 
 - The `.tmp` sweep no longer deletes an active temporary file of another machine on a shared (network) store: `writeTmp` writes into `<dir>/.tmp/<host-tag>/`, the sweep applies the pid rules only inside this host's directory, and another host's leftovers — plus the legacy flat `.tmp` files of an untagged layout — are removed only when older than 7 days (T-0025).
+- The `.tmp` sweep and `writeTmp` no longer follow a symlink: a `<dir>/.tmp` root or host directory that exists but is not a real directory is never entered (the sweep reports `store.tmp.cleanup.failed` and leaves the tree behind it untouched, the write fails with `ErrTmpDirInvalid`), and a symlinked entry inside a host directory is neither entered nor unlinked (T-0025).
+- `writeTmp` re-creates the host directory and retries once when a concurrent sweep removed it between the `MkdirAll` and the `O_EXCL` open (T-0025).
+- A `.tmp` lying directly in `<dir>/.tmp/` (not in a host directory) is swept by the 7-day age rule instead of living forever (T-0025).
 - `writeTmp` `.tmp` names are unique within a process even on coarse clocks (monotonic stamp instead of a raw `UnixNano`) (T-0028).
 - CI auto-retry no longer fails with "attempt cap reached" on a successful run with no capacity candidates (T-0037)
 

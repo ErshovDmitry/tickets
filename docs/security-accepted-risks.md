@@ -106,6 +106,33 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
 - **Suppression:** none (not a zizmor finding)
 - **Links:** T-0011, T-0022, T-0023, review plan/plan_review/t-0011/t11-review.md
 
+## (f) Host-tag collision in `.tmp/<host-tag>/` (T-0025)
+
+- **Risk:** the host directory of a temporary file is named after the
+  normalised `os.Hostname()` (`internal/store/tmpfile.go`, `hostTmpTag`).
+  Two hosts that share a normalised hostname share one
+  `<dir>/.tmp/<tag>/` directory, so each applies its own pid rules to the
+  other's live temporary files: a pid that is dead on host A (and its
+  file) is removed while host B is still writing it, and B's next open
+  fails with ENOENT.
+- **Scenario:** clones or images built from one template carry the same
+  hostname (containers, VMs, golden images), hostnames that differ only in
+  characters the tag normalises to `_` collide (`HOST A` and `host_a`), and
+  two hosts whose hostname is unavailable both fall back to `unknown`. The
+  sweep is best-effort and runs under the store flock, so the loser gets an
+  error and retries, but a losing write can be lost.
+- **Control:** accepted as an incremental, not a new class of risk: before
+  T-0025 every host shared the flat `<dir>/` temporary namespace and applied
+  the same pid rules to each other's files, so the collision surface is
+  narrower now, not wider. Making the tag unique would need a cross-platform
+  machine identity (machine-id is absent on Windows and macOS), and a
+  deliberately unstable tag would break the deterministic layout the sweep
+  and its tests depend on. Triggers for tightening: a report of a lost write
+  from a shared store, or a portable machine-identity source becoming
+  available.
+- **Suppression:** none (not a zizmor finding)
+- **Links:** T-0025, review plan/plan_review/t-0025/r1-code-review.md
+
 ## Audit log
 
 | Date | zizmor | Repo commit | Vendored bundle SHA-256 | Vendored root SHA-256 | Audit result | Next review |

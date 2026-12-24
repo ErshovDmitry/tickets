@@ -161,6 +161,7 @@ func TestNormalize_LegacyRewrittenKeepsNameAndJournal(t *testing.T) {
 	if n := strings.Count(string(got), " — тикет создан "); n != 1 {
 		t.Errorf("journal creation entries = %d, want 1 (no line may be appended)", n)
 	}
+	assertNoTmpFiles(t, dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -168,9 +169,6 @@ func TestNormalize_LegacyRewrittenKeepsNameAndJournal(t *testing.T) {
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
-		}
-		if strings.HasSuffix(e.Name(), ".tmp") {
-			t.Errorf("tmp file left behind: %s", e.Name())
 		}
 		if strings.HasSuffix(e.Name(), ".md") && e.Name() != "T-0001-open.md" {
 			t.Errorf("unexpected ticket file %s: name or status changed", e.Name())
@@ -271,18 +269,7 @@ func TestNormalize_RenameFailureLeavesFileIntact(t *testing.T) {
 	if got := mustRead(t, dir, 1); !bytes.Equal(got, legacy) {
 		t.Errorf("original bytes lost on a failed commit")
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		if strings.HasSuffix(e.Name(), ".tmp") {
-			t.Errorf("tmp file left behind: %s", e.Name())
-		}
-	}
+	assertNoTmpFiles(t, dir)
 }
 
 // TestNormalize_EmptyTicketsDir pins the empty-store contract: no tickets is
