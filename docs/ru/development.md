@@ -61,6 +61,8 @@ go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # установка stat
 
 Теперь `scripts/code-gates` — тонкий launcher (без расширения, поэтому вне `CODE_EXT` самого гейта) над пакетом `scripts/code_gates/`, разбитым по ответственности: `core.py` (константы, `Row`, запуск процессов и обход файлов), `gates.py` (размер, функции, комментарии, секреты, границы), `tools.py` (линтеры и тесты по стекам), `crap.py` (гейты CRAP), `mutation.py` (мутационные гейты и парсеры раннеров), `cli.py` (разбор аргументов, порядок гейтов, отчёт). CLI, коды возврата и вывод не изменились; `.py`-модули — обычный код под порогами самого гейта (каждый модуль ≤ 400 строк, функции ≤ 80 строк / CCN ≤ 25) (T-0038).
 
+Пакет покрыт unit-тестами в `scripts/tests/` (`test_code_gates_units.py` — CLI и отчёт, `test_code_gates_core_units.py`, `test_code_gates_gates_units.py`, `test_code_gates_crap_units.py`, `test_code_gates_tools_units.py` — чистые функции); `scripts/tests/gate_loader.py` грузит пакет через `importlib`, не трогая `sys.path`. Покрытие — 92 % операторов, CRAP всех функций ниже порога 30; непокрытым остаётся то, что вызывает внешние инструменты (`radon`, `coverage`, `cargo llvm-cov`, `lcov`, `clang-tidy`, `mull-runner`, `mutmut`, `gremlins`, `cargo-mutants`) — эти гейты проверяются интеграционно самим гейтом и в CI, а не unit-тестами (T-0038).
+
 ## Детектор гонок
 
 `go test -race ./...` прогоняет весь набор тестов под детектором гонок Go. Нужен cgo (`CGO_ENABLED=1` и C-компилятор), прогон в несколько раз медленнее обычного `go test ./...`:

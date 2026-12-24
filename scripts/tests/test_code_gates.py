@@ -6,14 +6,9 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-SCRIPTS_DIR = Path(__file__).resolve().parents[1]
-GATE = SCRIPTS_DIR / "code-gates"
+from gate_loader import GATE, load
 
-# WHY: загрузка пакета пишет scripts/code_gates/__pycache__ рядом с кодом — мусор в git status.
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(SCRIPTS_DIR))
-
-from code_gates import core, crap, gates
+core, crap, gates = load("core"), load("crap"), load("gates")
 
 HOOKS = """package fixture
 

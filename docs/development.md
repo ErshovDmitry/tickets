@@ -61,6 +61,8 @@ The comment gate is disabled in this repository (`COMMENTS_GATE = False`, T-0006
 
 `scripts/code-gates` is now a thin launcher (no extension, so outside the gate's own `CODE_EXT`) over the package `scripts/code_gates/` split by responsibility: `core.py` (constants, `Row`, process and file helpers), `gates.py` (size, functions, comments, secrets, architecture), `tools.py` (lint and test gates per stack), `crap.py` (CRAP gates), `mutation.py` (mutation gates and runner parsers), `cli.py` (argument parsing, gate order, report). CLI, exit codes and output are unchanged; the `.py` modules are ordinary code under the gate's own thresholds (each module ≤ 400 lines, functions ≤ 80 lines / CCN ≤ 25) (T-0038).
 
+The package is covered by unit tests in `scripts/tests/` (`test_code_gates_units.py` for the CLI and report, `test_code_gates_core_units.py`, `test_code_gates_gates_units.py`, `test_code_gates_crap_units.py` and `test_code_gates_tools_units.py` for the pure helpers); `scripts/tests/gate_loader.py` loads the package through `importlib` without touching `sys.path`. Coverage is 92 % of statements and every function is below the CRAP limit of 30; the uncovered remainder is the gates that shell out to external tools (`radon`, `coverage`, `cargo llvm-cov`, `lcov`, `clang-tidy`, `mull-runner`, `mutmut`, `gremlins`, `cargo-mutants`) — those are exercised by the gate itself and in CI, not by unit tests (T-0038).
+
 ## Race detector
 
 `go test -race ./...` runs the whole suite under the Go race detector. It needs cgo (`CGO_ENABLED=1` and a C compiler) and is several times slower than a plain `go test ./...`:

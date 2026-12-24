@@ -8,6 +8,7 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 ### Added
 
 - CRAP advisory CI job (PR-only) and scripts/crap.sh --threshold (T-0036).
+- `scripts/tests/`: unit tests for the `code_gates` package (CLI parsing and report, `core`, static gates, CRAP gates, lint/test/mutation gates) plus `gate_loader.py`, which imports the package through `importlib` without touching `sys.path`; package coverage 92 %, CRAP of every function below 30 (T-0038).
 - `scripts/code-gates`: project-local copy of the code-gates quality gate, with the Go CRAP zero-division fix and a `--base` diff mode (T-0007).
 - 10k-ticket benchmarks in `internal/store/benchmark_10k_test.go` (`List`, `scan`, find/show, `Search` over main and all locations, `Duplicates` and parallel readers) plus a Benchmarks section in `docs/development.md` and `docs/ru/development.md` (T-0005).
 - `scripts/mutation-gate.sh`: diff-scoped mutation gate over production Go files changed between merge-base(`--base`) and `HEAD` — exit 0 PASS or explicit SKIP (no production Go changes), 1 surviving (`LIVED`) mutants, 2 bad arguments, 3 `NO-MUTANTS` (changed production code generated 0 mutants; not a pass), 4 environment or gremlins error (T-0005).
