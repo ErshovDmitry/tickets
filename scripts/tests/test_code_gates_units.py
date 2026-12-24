@@ -8,7 +8,10 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from gate_loader import SCRIPTS_DIR, load
+try:
+    from .gate_loader import load
+except ImportError:
+    from gate_loader import load
 
 cli, core = load("cli"), load("core")
 
@@ -31,8 +34,12 @@ def parse_failure(argv):
 
 
 class LoaderTest(unittest.TestCase):
-    def test_scripts_dir_stays_out_of_sys_path(self):
-        self.assertNotIn(str(SCRIPTS_DIR), sys.path)
+    def test_load_does_not_touch_sys_path_and_is_idempotent(self):
+        before = list(sys.path)
+        first = load("core")
+        self.assertEqual(sys.path, before)
+        self.assertIs(load("core"), first)
+        self.assertIs(sys.modules[first.__name__], first)
 
 
 class ParseArgsTest(unittest.TestCase):

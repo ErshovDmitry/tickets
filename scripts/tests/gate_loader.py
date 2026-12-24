@@ -10,7 +10,9 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 PKG_DIR = SCRIPTS_DIR / "code_gates"
 GATE = SCRIPTS_DIR / "code-gates"
-PACKAGE = "code_gates"
+# WHY: mutmut называет мутантов по пути файла от корня прогона (scripts.code_gates.core),
+# и трамплин включает мутанта только при совпадении имени модуля — регистрируем пакет так же.
+PACKAGE = ".".join(PKG_DIR.relative_to(SCRIPTS_DIR.parent).parts)
 
 # WHY: импорт пакета пишет scripts/code_gates/__pycache__ рядом с кодом — мусор в git status.
 sys.dont_write_bytecode = True

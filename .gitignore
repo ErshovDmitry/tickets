@@ -18,5 +18,8 @@
 # Байткод Python (scripts/tests: unittest discover)
 __pycache__/
 
+# Каталог мутантов mutmut (scripts/code_gates, локальный прогон мутационного гейта)
+/mutants/
+
 # pi-lens probe logs (third-party tool residue): keep out of git status and commits
 **/.pi-lens-probe-home/

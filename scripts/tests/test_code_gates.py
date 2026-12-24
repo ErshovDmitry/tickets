@@ -6,7 +6,10 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from gate_loader import GATE, load
+try:
+    from .gate_loader import GATE, load
+except ImportError:
+    from gate_loader import GATE, load
 
 core, crap, gates = load("core"), load("crap"), load("gates")
 
