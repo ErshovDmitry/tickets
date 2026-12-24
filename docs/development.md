@@ -72,7 +72,7 @@ The package is covered by unit tests in `scripts/tests/`: `test_code_gates.py` a
 ~/.local/bin/mutmut results    # everything that was not killed
 ```
 
-Last full run from scratch (no cached statuses): 3425 mutants in about 3 minutes — 3390 killed, 34 survived, 1 timeout (`mutation.py` `gate_mutation` 12), 0 without tests; the round-2 review run of the same package before these tests had 1708 survivors and 47 mutants without tests. CI does NOT run the Python mutation gate — it stays a manual run before large changes to the package, while Go code is covered by the diff-scoped `scripts/mutation-gate.sh` in the `Mutation` job; re-checking only the surviving names (`mutmut run <names…>`) takes about a minute.
+Last full run from scratch (no cached statuses): 3425 mutants in about 3 minutes — 3391 killed, 34 survived, 0 timeouts, 0 without tests; the round-2 review run of the same package before these tests had 1708 survivors and 47 mutants without tests. CI does NOT run the Python mutation gate — it stays a manual run before large changes to the package, while Go code is covered by the diff-scoped `scripts/mutation-gate.sh` in the `Mutation` job; re-checking only the surviving names (`mutmut run <names…>`) takes about a minute.
 
 All 34 survivors are equivalent mutants — killing one would mean changing behaviour, not adding a test:
 
@@ -84,7 +84,8 @@ All 34 survivors are equivalent mutants — killing one would mean changing beha
 | `gates.py` | `code_leaks` 10, 17, 19, 23 | the mutated defaults sit in the second condition, which the first condition already filtered out; `Path("XXXX").suffix == ""` does not change the filter |
 | `gates.py` | `comment_body_line` 25, 26, 31, 32 | both ternary branches are equivalent: after `lstrip("/*")` the first character is never `*`, and `lstrip(None)` strips what `.strip()` strips anyway |
 | `gates.py` | `comment_violations` 3, 5, 28 | `None` instead of `False` is falsy in every use |
-| `crap.py` | `go_crap_bad` 13, 15, 17; `lcov_crap_bad` 13, 15, 17; `python_crap_bad` 19, 21, 23, 25, 27 | the defaults of `.get(key, …)` and `if key else` are unreachable: `key` comes from `pick`, which only returns keys present in the same mapping |
+| `crap.py` | `go_crap_bad` 15, 17; `lcov_crap_bad` 15, 17; `python_crap_bad` 21, 23, 25, 27 | the mutated `.get` defaults are unreachable: a non-empty `key` comes from `pick` over the same mapping, so it is always present there (`python_crap_bad` 25, 27 mutate the outer `report.get("files", …)` default, which is only evaluated when `key` was already found in that mapping) |
+| `crap.py` | `go_crap_bad` 13; `lcov_crap_bad` 13; `python_crap_bad` 19 | the `if key else` guard is dropped, but `key` is `None` exactly when `pick` found no match, and `.get(None, …)` returns the same default as the `else` branch — an empty block list/dict, after which the function skips the entry with `continue` |
 | `crap.py` | `parse_lcov` 2 | `current = ""` is as falsy as `None` |
 | `crap.py` | `python_crap_bad` 53 | default `lineno` 1 instead of 0: coverage line numbers start at 1, so the ranges `0..end` and `1..end` are the same |
 | `crap.py` | `python_crap_bad` 81 | default `complexity` 2 instead of 1: `crap(1, 0) = 2` and `crap(2, 0) = 6`, both below `CRAP_LIMIT` 30 |

@@ -200,7 +200,7 @@ class GateFunctionsRowsTest(unittest.TestCase):
     def test_fail_row_lists_first_ten_functions(self):
         functions = [("/root/a.py", 1, 90, 3, 90, 90) for _ in range(12)]
         row = self.rows_for(functions)
-        items = "; ".join(f"a.py:1-90 CCN=3 длина=90" for _ in range(10))
+        items = "; ".join("a.py:1-90 CCN=3 длина=90" for _ in range(10))
         self.assertEqual(row, core.Row(
             "функции", core.FAIL,
             f"функций проверено: 12; длина>{core.FUNC_FAIL_LINES} или CCN>{core.CCN_FAIL}: {items}"))
@@ -208,7 +208,7 @@ class GateFunctionsRowsTest(unittest.TestCase):
     def test_warn_row_lists_first_ten_functions(self):
         functions = [("/root/a.py", 1, 60, 3, 60, 60) for _ in range(12)]
         row = self.rows_for(functions)
-        items = "; ".join(f"a.py:1-60 CCN=3 длина=60" for _ in range(10))
+        items = "; ".join("a.py:1-60 CCN=3 длина=60" for _ in range(10))
         self.assertEqual(row, core.Row(
             "функции", core.WARN,
             f"функций проверено: 12; длина>{core.FUNC_WARN_LINES} или CCN>{core.CCN_WARN}: {items}"))

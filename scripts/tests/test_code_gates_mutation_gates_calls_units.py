@@ -1,5 +1,6 @@
 """Unit-тесты code_gates.mutation: гейты мутаций по стекам — команды, аргументы и тексты строк."""
 
+import contextlib
 import tempfile
 import unittest
 import unittest.mock
@@ -214,7 +215,14 @@ class GateMutationDispatchTest(unittest.TestCase):
                 self.assertEqual(rows, [row])
 
     def test_unknown_kind_is_ignored(self):
-        self.assertEqual(mutation.gate_mutation(Path("."), ["js"]), [])
+        names = ("mutation_rust", "mutation_go", "mutation_python", "gate_mutation_cpp")
+        with contextlib.ExitStack() as stack:
+            guards = {name: stack.enter_context(unittest.mock.patch.object(
+                mutation, name, side_effect=AssertionError(name))) for name in names}
+            rows = mutation.gate_mutation(Path("."), ["js"])
+        for guard in guards.values():
+            guard.assert_not_called()
+        self.assertEqual(rows, [])
 
 
 if __name__ == "__main__":

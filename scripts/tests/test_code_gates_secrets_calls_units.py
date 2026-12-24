@@ -1,7 +1,6 @@
 """Unit-тесты code_gates.gates: секреты и границы модулей — команды, тексты строк, аргументы."""
 
 import hashlib
-import json
 import tempfile
 import unittest
 import unittest.mock
