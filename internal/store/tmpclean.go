@@ -96,14 +96,18 @@ func (s *Store) sweepLegacyTmp(dir string, entries []os.DirEntry) int {
 // sweepHostTmp sweeps every host directory under the .tmp root and drops the
 // foreign ones that ended up empty. The root itself is left in place: it is
 // the layout, not an artefact. A root that is not a real directory (a symlink
-// or a regular file) is rejected by requireRealDir and never entered.
+// or a regular file) is rejected by requireRealDir.
 //
-// Accepted residual: requireRealDir Lstats the root and readDir reads it in a
-// separate call, so a symlink planted between the two is followed by
-// os.ReadDir and the sweep then removes matching .T-* names in the target
-// tree. Planting it needs write access to the tickets directory — the same
-// primitive the accepted T-0078 window assumes — and the sweep runs on store
-// open without the store flock. Recorded in
+// Accepted residual: two windows of the same class. requireRealDir Lstats the
+// root and readDir reads it in a separate call, and the host directory types
+// come from that root listing while sweepHostDir reads each host directory in
+// its own call without a second Lstat; a symlink planted in either window is
+// followed, and the sweep then removes in the target tree the matching .T-*
+// names and — through the root window — the flat .T-* names lying directly
+// in the target root and a foreign host directory left empty. Ticket files
+// are never candidates. Planting it needs write access to the tickets
+// directory — the same primitive the accepted T-0078 window assumes — and the
+// sweep runs on store open without the store flock. Recorded in
 // docs/security-accepted-risks.md §(g) (T-0025).
 func (s *Store) sweepHostTmp(root string) int {
 	if err := requireRealDir(root); err != nil {

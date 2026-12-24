@@ -119,7 +119,8 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
   hostname (containers, VMs, golden images), hostnames that differ only in
   characters the tag normalises to `_` collide (`HOST A` and `host_a`), and
   two hosts whose hostname is unavailable both fall back to `unknown`. The
-  sweep is best-effort and runs under the store flock, so the loser gets an
+  sweep is best-effort and runs on store open without the store flock, so
+  nothing serialises the two hosts against each other: the loser gets an
   error and retries, but a losing write can be lost.
 - **Control:** accepted as an incremental, not a new class of risk: before
   T-0025 every host shared the flat `<dir>/` temporary namespace and applied
@@ -135,21 +136,26 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
 
 ## (g) `.tmp` sweep: symlink swapped in after the check (T-0025)
 
-- **Risk:** `sweepHostTmp` (`internal/store/tmpclean.go`) validates
-  `<dir>/.tmp` with `os.Lstat` (`requireRealDir`) and then reads it with
-  `os.ReadDir`, which follows a symlink. A symlink planted in the window
-  between the two calls is followed, and the sweep then removes
-  `.T-NNNN-<status>.<pid>-<nanos>.md.tmp` names in the target tree that its
-  rules select (pid rules for the own-host directory, the 7-day age rule for
-  a foreign one).
+- **Risk:** the sweep has two windows of the same class, and a symlink
+  planted in either one is followed. (1) `sweepHostTmp`
+  (`internal/store/tmpclean.go`) validates `<dir>/.tmp` with `os.Lstat`
+  (`requireRealDir`) and then reads it with `os.ReadDir`, which follows a
+  symlink. (2) The entry types of the host directories come from that root
+  listing, while `sweepHostDir` reads each host directory in a separate call
+  with no second `Lstat`. The sweep then removes in the target tree the
+  `.T-NNNN-<status>.<pid>-<nanos>.md.tmp` names its rules select (pid rules
+  for the own-host directory, the 7-day age rule for a foreign one); through
+  window (1) it also removes a foreign host directory of the target tree that
+  ended up empty and the legacy flat `.T-*.md.tmp` names lying directly in
+  the target root. Ticket files (`T-*.md`) are never candidates: only names
+  carrying both the `.T-` prefix and the `.md.tmp` suffix are, so a foreign
+  `.tmp` of another shape is left alone.
 - **Scenario:** the sweep runs on store open (`sweepOrphanTmp` in
   `newStoreWithOptions`), without the store flock, so nothing serialises the
   check against the read. Planting the symlink needs write access to the
   tickets directory — the same primitive the accepted T-0078 window in
   `validArchiveDir` assumes, and whoever holds it can already corrupt
-  tickets. Only names carrying both the `.T-` prefix and the `.md.tmp`
-  suffix are candidates, so ticket files and foreign `.tmp` files are never
-  removed.
+  tickets.
 - **Control:** accepted as the same class as the write-side window recorded
   at `ensureTmpDir` (`internal/store/tmpfile.go`): containment, not a
   boundary against the directory's owner. Triggers for tightening: a store
