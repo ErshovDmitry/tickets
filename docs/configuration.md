@@ -160,6 +160,20 @@ On Windows the registry and the general store follow `os.UserConfigDir()` and th
 
 **Stale and moved projects.** `ticket projects` and `ticket stores` stat every path: a missing or non-directory path is shown as `exists=no` with the ticket count `-`. For registry entries only, that also sets `stale=yes` and prints a localized "project moved or deleted" diagnostic naming the project and its path — diagnostics only, never an automatic fix. The built-in general store is exempt: `exists=no` before `init` is normal and it is never reported as stale. If the resolver's registry tier picks an entry whose path is stale, the command fails (exit 1) with that diagnostic; the resolver does not keep walking to farther ancestors.
 
+## Temporary files (`.tmp/<host>/`)
+
+Every write commits through a temporary file, and every temporary file lives in a per-host directory: `<dir>/.tmp/<host-tag>/<name>`, where `<dir>` is the directory the commit targets (the main directory, `archive/` or `deleted/`) and `<host-tag>` is derived from `os.Hostname()` — lower-cased, restricted to `[a-z0-9._-]` with every other character replaced by `_`, and `unknown` when the hostname is empty or unavailable. The host directory is created owner-only (`0700`) when the write starts. The file name is unchanged (`.T-NNNN-<status>.<pid>-<nanos>.md.tmp`), and the commit (no-replace link or rename-over) still happens inside the same filesystem, because the host directory is a subdirectory of the commit target's directory.
+
+Opening a store — read-only commands included — sweeps those directories best-effort; an unreadable or unwritable directory never fails the open. Whose `.tmp` it is decides the rule:
+
+- **This host's directory** (`<dir>/.tmp/<own-tag>/`): the pid rules — a `.tmp` of the current process is never touched, a `.tmp` whose creator is provably gone is removed, a `.tmp` of a live creator is kept, and a `.tmp` the platform cannot judge is removed once it is older than 30 minutes.
+- **Another host's directory** (`<dir>/.tmp/<other-tag>/`): only the age decides — a `.tmp` older than 7 days is removed, a fresher one is kept even when its pid does not exist on this machine. A foreign directory that ended up empty is removed best-effort.
+- **Legacy flat files** (a `.tmp` lying directly in `<dir>`, written by a binary that tagged no host): treated as foreign, so the same 7-day age rule applies. Their pid proves nothing, because such a file may belong to another machine.
+
+The per-host layout exists because the tickets directory may live on a shared network filesystem (NFS, SMB, a mounted directory in a fleet): the pid of another host cannot be probed locally, so judging a foreign writer dead deletes a file that is still being written (T-0025). Ticket files are never touched by the sweep.
+
+The sweep reports `store.tmp.cleanup` (one warn record per swept directory, with `path` and `removed`) and `store.tmp.cleanup.failed` (one warn record per `.tmp` that could not be removed) on the existing log route.
+
 ## Legacy store (`os.UserConfigDir()/tickets`)
 
 Before T-0249 the global store lived one level higher, at `os.UserConfigDir()/tickets` (Linux `~/.config/tickets`, macOS `~/Library/Application Support/tickets`, Windows `%APPDATA%\tickets`). That path is not part of resolution any more — `ticket` never reads it, never writes it and never falls back to it — but an installation upgraded from such a binary still has it on disk.

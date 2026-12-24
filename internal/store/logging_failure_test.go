@@ -38,14 +38,15 @@ func linkErr(e error) func(*testing.T, *Store, string) {
 	return func(t *testing.T, _ *Store, _ string) { swapLink(t, func(string, string) error { return e }) }
 }
 
-// prepTmpWrite pins tmpStamp and plants writeTmp's exact pid-based tmp name in sub ("" = store root): every MaxTmpAttempts retry collides.
+// prepTmpWrite pins tmpStamp and plants writeTmp's exact pid-based tmp name in the host directory of sub ("" = store root): every MaxTmpAttempts retry collides.
 func prepTmpWrite(sub string, st domain.Status) func(*testing.T, *Store, string) {
 	return func(t *testing.T, _ *Store, dir string) {
 		orig := tmpStamp
 		tmpStamp = func() int64 { return 7 }
 		t.Cleanup(func() { tmpStamp = orig })
-		must(t, os.MkdirAll(filepath.Join(dir, sub), 0o755))
-		must(t, os.WriteFile(filepath.Join(dir, sub, fmt.Sprintf(".T-0001-%s.%d-7.md.tmp", st, os.Getpid())), nil, 0o644))
+		hostDir := filepath.Join(dir, sub, tmpRootName, hostTmpTag())
+		must(t, os.MkdirAll(hostDir, 0o755))
+		must(t, os.WriteFile(filepath.Join(hostDir, fmt.Sprintf(".T-0001-%s.%d-7.md.tmp", st, os.Getpid())), nil, 0o644))
 	}
 }
 

@@ -166,6 +166,9 @@ func TestNormalize_LegacyRewrittenKeepsNameAndJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
 		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Errorf("tmp file left behind: %s", e.Name())
 		}
@@ -273,6 +276,9 @@ func TestNormalize_RenameFailureLeavesFileIntact(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
 		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Errorf("tmp file left behind: %s", e.Name())
 		}

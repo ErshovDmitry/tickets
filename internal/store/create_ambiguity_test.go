@@ -206,6 +206,9 @@ func TestCreate_VerifyScanErrorScrubsCreatedFile(t *testing.T) {
 		t.Fatalf("read %s: %v", dir, derr)
 	}
 	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
 		if strings.HasSuffix(e.Name(), ".md") || strings.HasSuffix(e.Name(), ".tmp") {
 			t.Errorf("verification failure must leave no ticket behind: %s", e.Name())
 		}

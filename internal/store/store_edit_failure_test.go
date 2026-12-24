@@ -146,7 +146,8 @@ func TestEdit_TmpNameCollision_ErrCollisionOldIntact(t *testing.T) {
 	rec.reset()
 
 	prepTmpWrite("", domain.StatusOpen)(t, s, dir)
-	planted := filepath.Join(dir, ".T-0001-open."+itoa(os.Getpid())+"-7.md.tmp")
+	hostDir := filepath.Join(dir, tmpRootName, hostTmpTag())
+	planted := filepath.Join(hostDir, ".T-0001-open."+itoa(os.Getpid())+"-7.md.tmp")
 	t.Cleanup(func() { _ = os.Remove(planted) })
 
 	if _, err := s.Edit(1, EditOptions{Title: strPtr("New name")}, "alice"); !errors.Is(err, ErrCollision) {
@@ -160,7 +161,7 @@ func TestEdit_TmpNameCollision_ErrCollisionOldIntact(t *testing.T) {
 		t.Fatal("old file changed on tmp-name collision")
 	}
 	// Exactly the one planted tmp; writeTmp must not leave partial files.
-	tmp, gerr := filepath.Glob(filepath.Join(dir, "*.tmp"))
+	tmp, gerr := filepath.Glob(filepath.Join(hostDir, "*.tmp"))
 	if gerr != nil {
 		t.Fatal(gerr)
 	}

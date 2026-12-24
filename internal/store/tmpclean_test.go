@@ -58,12 +58,21 @@ func spawnDeadPID(t *testing.T) int {
 // overwrite the first; the counter keeps the two names apart.
 var tmpPlantSeq atomic.Int64
 
-// plantTmp writes a file named like a writeTmp artefact for pid into dir.
+// plantTmp writes a file named like a writeTmp artefact for pid into the
+// host directory writeTmp uses for dir (T-0025).
 func plantTmp(t *testing.T, dir string, pid int) string {
 	t.Helper()
 	nanos := time.Now().UnixNano() + tmpPlantSeq.Add(1)
-	path := filepath.Join(dir, fmt.Sprintf(".T-0001-open.%d-%d.md.tmp", pid, nanos))
-	return plantNamed(t, path)
+	name := fmt.Sprintf(".T-0001-open.%d-%d.md.tmp", pid, nanos)
+	return plantNamed(t, filepath.Join(ownTmpDir(t, dir), name))
+}
+
+// ownTmpDir creates and returns this host's directory under dir/.tmp.
+func ownTmpDir(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, tmpRootName, hostTmpTag())
+	must(t, os.MkdirAll(path, tmpDirPerm))
+	return path
 }
 
 // plantNamed writes body to path and returns path.
@@ -216,15 +225,21 @@ func setMtime(t *testing.T, path string, when time.Time) {
 
 func TestNew_SweepToleratesVanishedTmp(t *testing.T) {
 	dir := t.TempDir()
+	hostDir := ownTmpDir(t, dir)
 	orphan := plantTmp(t, dir, spawnDeadPID(t))
-	listed, err := os.ReadDir(dir)
+	listed, err := os.ReadDir(hostDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(orphan); err != nil {
 		t.Fatal(err)
 	}
-	swapReadDir(t, func(string) ([]os.DirEntry, error) { return listed, nil })
+	swapReadDir(t, func(p string) ([]os.DirEntry, error) {
+		if p == hostDir {
+			return listed, nil
+		}
+		return os.ReadDir(p)
+	})
 	rec := &logRecorder{}
 	if _, err := New(dir, WithLogger(slog.New(rec))); err != nil {
 		t.Fatalf("New: %v", err)
@@ -276,7 +291,7 @@ func TestTmpCreatorPID(t *testing.T) {
 
 func TestNew_SweepRemoveFailureIsLoggedAndNonFatal(t *testing.T) {
 	dir := t.TempDir()
-	blocked := filepath.Join(dir, fmt.Sprintf(".T-0002-wip.%d-7.md.tmp", spawnDeadPID(t)))
+	blocked := filepath.Join(ownTmpDir(t, dir), fmt.Sprintf(".T-0002-wip.%d-7.md.tmp", spawnDeadPID(t)))
 	if err := os.Mkdir(blocked, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", blocked, err)
 	}

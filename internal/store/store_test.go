@@ -116,17 +116,22 @@ func swapRemove(t *testing.T, fn func(string) error) {
 	t.Cleanup(func() { removeFile = orig })
 }
 
-// assertNoTmpFiles fails the test if dir contains *.tmp entries.
+// assertNoTmpFiles fails the test if dir holds a *.tmp file at any depth:
+// writeTmp writes into <dir>/.tmp/<host-tag>/ (T-0025), so a leaked tmp is no
+// longer a direct child of dir.
 func assertNoTmpFiles(t *testing.T, dir string) {
 	t.Helper()
-	entries, err := os.ReadDir(dir)
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".tmp") {
+			t.Errorf("leaked tmp file: %s", path)
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".tmp") {
-			t.Errorf("leaked tmp file: %s", e.Name())
-		}
 	}
 }
 
