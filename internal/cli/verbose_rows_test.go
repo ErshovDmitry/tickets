@@ -39,78 +39,7 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 // TestVerbosePostCommandRows covers the ten post-command rows, each in a
 // fresh isolated fixture with its own ticket 1.
 func TestVerbosePostCommandRows(t *testing.T) {
-	cases := []struct {
-		name     string
-		status   string
-		args     []string
-		wantCode int
-		wantOut  func(t *testing.T, dir string) string
-		wantErr  string
-		check    func(t *testing.T, dir string)
-	}{
-		{
-			name: "show extra args", status: "", args: []string{"show", "1", "--verbose"}, wantCode: 0,
-			wantOut: func(t *testing.T, dir string) string {
-				return readFile(t, filepath.Join(dir, "T-0001-open.md"))
-			},
-			wantErr: "ticket: предупреждение: лишние аргументы игнорируются: --verbose\n",
-		},
-		{
-			name: "set comment", status: "", args: []string{"set", "1", "wip", "--verbose"}, wantCode: 0,
-			wantOut: func(t *testing.T, dir string) string {
-				return filepath.Join(dir, "T-0001-wip.md") + "\n"
-			},
-			check: func(t *testing.T, dir string) {
-				if _, err := os.Stat(filepath.Join(dir, "T-0001-open.md")); !os.IsNotExist(err) {
-					t.Errorf("the old ticket file is still there (err %v)", err)
-				}
-				if !strings.Contains(readFile(t, filepath.Join(dir, "T-0001-wip.md")), "--verbose") {
-					t.Errorf("the journal does not carry the --verbose comment")
-				}
-				// No other file: a log must never land in the tickets dir.
-				wantEq(t, "tickets dir", dirState(t, dir), lockFileName+"=\x00T-0001-wip.md="+readFile(t, filepath.Join(dir, "T-0001-wip.md")))
-			},
-		},
-		{
-			name: "archive done", status: "done", args: []string{"archive", "1", "--verbose"}, wantCode: 0,
-			wantOut: func(t *testing.T, dir string) string {
-				return filepath.Join(dir, "archive", "T-0001-done.md") + "\n"
-			},
-			check: func(t *testing.T, dir string) { wantArchived(t, dir, "T-0001-done.md") },
-		},
-		{
-			name: "archive closed", status: "closed", args: []string{"archive", "1", "--verbose"}, wantCode: 0,
-			wantOut: func(t *testing.T, dir string) string {
-				return filepath.Join(dir, "archive", "T-0001-closed.md") + "\n"
-			},
-			check: func(t *testing.T, dir string) { wantArchived(t, dir, "T-0001-closed.md") },
-		},
-		{
-			name: "show non numeric", status: "", args: []string{"show", "--verbose"}, wantCode: 1,
-			wantErr: "ticket: «--verbose» не является номером тикета (нужно целое число)\n",
-		},
-		{
-			name: "set unknown flag", status: "", args: []string{"set", "1", "--verbose"}, wantCode: 1,
-			wantErr: "ticket: неизвестный флаг для команды set: --verbose\n",
-		},
-		{
-			name: "archive not found", status: "", args: []string{"archive", "--verbose"}, wantCode: 1,
-			wantErr: "ticket: тикет «--verbose» не найден\n",
-		},
-		{
-			name: "list unknown flag", status: "", args: []string{"list", "--verbose"}, wantCode: 1,
-			wantErr: "ticket: неизвестный флаг: --verbose\n",
-		},
-		{
-			name: "new unknown argument", status: "", args: []string{"new", "t", "--verbose"}, wantCode: 1,
-			wantErr: "ticket: неизвестный аргумент: --verbose\n",
-		},
-		{
-			name: "new title dash", status: "", args: []string{"new", "--verbose", "t"}, wantCode: 1,
-			wantErr: "ticket: краткое описание не может начинаться с '-'\n",
-		},
-	}
-	for _, tc := range cases {
+	for _, tc := range verbosePostCommandCases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := verboseFixture(t, tc.status)
 			env := map[string]string{"TICKETS_DIR": dir}
@@ -138,6 +67,78 @@ func TestVerbosePostCommandRows(t *testing.T) {
 			}
 		})
 	}
+}
+
+var verbosePostCommandCases = []struct {
+	name     string
+	status   string
+	args     []string
+	wantCode int
+	wantOut  func(t *testing.T, dir string) string
+	wantErr  string
+	check    func(t *testing.T, dir string)
+}{
+	{
+		name: "show extra args", status: "", args: []string{"show", "1", "--verbose"}, wantCode: 0,
+		wantOut: func(t *testing.T, dir string) string {
+			return readFile(t, filepath.Join(dir, "T-0001-open.md"))
+		},
+		wantErr: "ticket: предупреждение: лишние аргументы игнорируются: --verbose\n",
+	},
+	{
+		name: "set comment", status: "", args: []string{"set", "1", "wip", "--verbose"}, wantCode: 0,
+		wantOut: func(t *testing.T, dir string) string {
+			return filepath.Join(dir, "T-0001-wip.md") + "\n"
+		},
+		check: func(t *testing.T, dir string) {
+			if _, err := os.Stat(filepath.Join(dir, "T-0001-open.md")); !os.IsNotExist(err) {
+				t.Errorf("the old ticket file is still there (err %v)", err)
+			}
+			if !strings.Contains(readFile(t, filepath.Join(dir, "T-0001-wip.md")), "--verbose") {
+				t.Errorf("the journal does not carry the --verbose comment")
+			}
+			// No other file: a log must never land in the tickets dir.
+			wantEq(t, "tickets dir", dirState(t, dir), lockFileName+"=\x00T-0001-wip.md="+readFile(t, filepath.Join(dir, "T-0001-wip.md")))
+		},
+	},
+	{
+		name: "archive done", status: "done", args: []string{"archive", "1", "--verbose"}, wantCode: 0,
+		wantOut: func(t *testing.T, dir string) string {
+			return filepath.Join(dir, "archive", "T-0001-done.md") + "\n"
+		},
+		check: func(t *testing.T, dir string) { wantArchived(t, dir, "T-0001-done.md") },
+	},
+	{
+		name: "archive closed", status: "closed", args: []string{"archive", "1", "--verbose"}, wantCode: 0,
+		wantOut: func(t *testing.T, dir string) string {
+			return filepath.Join(dir, "archive", "T-0001-closed.md") + "\n"
+		},
+		check: func(t *testing.T, dir string) { wantArchived(t, dir, "T-0001-closed.md") },
+	},
+	{
+		name: "show non numeric", status: "", args: []string{"show", "--verbose"}, wantCode: 1,
+		wantErr: "ticket: «--verbose» не является номером тикета (нужно целое число)\n",
+	},
+	{
+		name: "set unknown flag", status: "", args: []string{"set", "1", "--verbose"}, wantCode: 1,
+		wantErr: "ticket: неизвестный флаг для команды set: --verbose\n",
+	},
+	{
+		name: "archive not found", status: "", args: []string{"archive", "--verbose"}, wantCode: 1,
+		wantErr: "ticket: тикет «--verbose» не найден\n",
+	},
+	{
+		name: "list unknown flag", status: "", args: []string{"list", "--verbose"}, wantCode: 1,
+		wantErr: "ticket: неизвестный флаг: --verbose\n",
+	},
+	{
+		name: "new unknown argument", status: "", args: []string{"new", "t", "--verbose"}, wantCode: 1,
+		wantErr: "ticket: неизвестный аргумент: --verbose\n",
+	},
+	{
+		name: "new title dash", status: "", args: []string{"new", "--verbose", "t"}, wantCode: 1,
+		wantErr: "ticket: краткое описание не может начинаться с '-'\n",
+	},
 }
 
 // wantArchived pins the archive move of name: the source file is gone, the

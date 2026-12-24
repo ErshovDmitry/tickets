@@ -19,6 +19,13 @@ func TestSearchCLI_JSONContract(t *testing.T) {
 	dir := resolvedTempDir(t)
 	seedSearchLocations(t, dir)
 
+	t.Run("typed json is byte exact", func(t *testing.T) { assertSearchTypedJSON(t, dir) })
+	t.Run("all locations", func(t *testing.T) { assertSearchAllLocationsJSON(t, dir) })
+	t.Run("limit truncates", func(t *testing.T) { assertSearchTruncatedJSON(t, dir) })
+}
+
+func assertSearchTypedJSON(t *testing.T, dir string) {
+	t.Helper()
 	so, se, code := runSearchCLI(t, dir, "en", "QuasarCross", "--type", "BUG", "--json")
 	if code != 0 || se != "" {
 		t.Fatalf("json: code=%d stderr=%q", code, se)
@@ -47,8 +54,11 @@ func TestSearchCLI_JSONContract(t *testing.T) {
 	if !ok || len(secs) == 0 || secs[0] != "title" {
 		t.Errorf("sections must be a non-empty array, got %T %v", arr[0]["sections"], arr[0]["sections"])
 	}
+}
 
-	so, _, code = runSearchCLI(t, dir, "en", "QuasarCross", "--json")
+func assertSearchAllLocationsJSON(t *testing.T, dir string) {
+	t.Helper()
+	so, _, code := runSearchCLI(t, dir, "en", "QuasarCross", "--json")
 	if code != 0 {
 		t.Fatalf("all locations json code=%d", code)
 	}
@@ -61,8 +71,11 @@ func TestSearchCLI_JSONContract(t *testing.T) {
 			t.Errorf("row %d location = %v, want %s", i, all[i]["location"], loc)
 		}
 	}
+}
 
-	so, se, code = runSearchCLI(t, dir, "en", "QuasarCross", "--limit", "2", "--json")
+func assertSearchTruncatedJSON(t *testing.T, dir string) {
+	t.Helper()
+	so, se, code := runSearchCLI(t, dir, "en", "QuasarCross", "--limit", "2", "--json")
 	if code != 0 {
 		t.Fatalf("truncated json code=%d", code)
 	}
