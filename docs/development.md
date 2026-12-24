@@ -59,7 +59,7 @@ go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # install staticcheck (sa
 
 The comment gate is disabled in this repository (`COMMENTS_GATE = False`, T-0006): the "comments only `WHY:`/`TODO`" rule applies to new code written under the dev profile, not to the Go documentation convention; enabling it again is a single constant.
 
-The file has no extension and is deliberately outside the gate's own `CODE_EXT`, so its size, function, comment and CRAP gates do not apply to it; its size is an accepted exception (moved from `~/.local/bin/code-gates` with the T-0007 changes), and splitting it into modules by responsibility is a separate ticket (T-0038).
+`scripts/code-gates` is now a thin launcher (no extension, so outside the gate's own `CODE_EXT`) over the package `scripts/code_gates/` split by responsibility: `core.py` (constants, `Row`, process and file helpers), `gates.py` (size, functions, comments, secrets, architecture), `tools.py` (lint and test gates per stack), `crap.py` (CRAP gates), `mutation.py` (mutation gates and runner parsers), `cli.py` (argument parsing, gate order, report). CLI, exit codes and output are unchanged; the `.py` modules are ordinary code under the gate's own thresholds (each module ≤ 400 lines, functions ≤ 80 lines / CCN ≤ 25) (T-0038).
 
 ## Race detector
 

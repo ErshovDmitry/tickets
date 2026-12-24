@@ -17,6 +17,7 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Changed
 
+- `scripts/code-gates` is now a thin launcher over the `scripts/code_gates/` package split by responsibility (`core`, `gates`, `tools`, `crap`, `mutation`, `cli`); CLI, exit codes and output are unchanged, and the `.py` modules are now covered by the gate's own size and function thresholds (T-0038)
 - `ticket normalize` now exits 1 when a ticket is skipped for incomplete metadata (other files are still normalized); the warning text and ticket format are unchanged (T-0018)
 - lock acquisition retries a swapped `.lock` file with a bounded jittered backoff (2 s budget counted from the first detected swap, on both the blocking and the polling acquire path) and reports a distinct `lock: lock file keeps being replaced` error instead of a busy error (T-0030)
 - `ticket help` and the `ticket-cli` skill copies no longer claim that `normalize --dry-run` writes nothing: it rewrites no ticket files, while a store open still sweeps orphaned `.tmp` files of finished writers (T-0026)
