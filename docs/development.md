@@ -59,7 +59,37 @@ go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # install staticcheck (sa
 
 The comment gate is disabled in this repository (`COMMENTS_GATE = False`, T-0006): the "comments only `WHY:`/`TODO`" rule applies to new code written under the dev profile, not to the Go documentation convention; enabling it again is a single constant.
 
-The file has no extension and is deliberately outside the gate's own `CODE_EXT`, so its size, function, comment and CRAP gates do not apply to it; its size is an accepted exception (moved from `~/.local/bin/code-gates` with the T-0007 changes), and splitting it into modules by responsibility is a separate ticket (T-0038).
+`scripts/code-gates` is now a thin launcher (no extension, so outside the gate's own `CODE_EXT`) over the package `scripts/code_gates/` split by responsibility: `core.py` (constants, `Row`, process and file helpers), `gates.py` (size, functions, comments, secrets, architecture), `tools.py` (lint and test gates per stack), `crap.py` (CRAP gates), `mutation.py` (mutation gates and runner parsers), `cli.py` (argument parsing, gate order, report). CLI, exit codes and output are unchanged; the `.py` modules are ordinary code under the gate's own thresholds (each module ≤ 400 lines, functions ≤ 80 lines / CCN ≤ 25) (T-0038).
+
+The package is covered by unit tests in `scripts/tests/`: `test_code_gates.py` and `test_code_gates_units.py` for the CLI and the report, `*_units.py` for the pure helpers, `*_calls_units.py` for the exact arguments of the external commands, the row texts and the threshold boundaries; `scripts/tests/gate_loader.py` loads the package through `importlib` without touching `sys.path`. Coverage is 100 % of statements (825 of 825) and every function is below the CRAP limit of 30 (at full coverage CRAP equals CCN, maximum 12 in the package). Unit tests exercise the pure functions directly and the tool-calling gates with mocked process boundaries, so no statement is left uncovered; what they do not verify is the real behaviour of the external tools themselves (`lizard`, `gitleaks`, `lint-imports`, `radon`, `coverage`, `go test -coverprofile`, `cargo llvm-cov`, `lcov`, `cmake`, `ctest`, `clang-tidy`, `cargo clippy`, `gofmt`, `ruff`, `shellcheck`, `eslint`, `pytest`, `npm test`, `cargo-mutants`, `gremlins`, `mutmut`, `mull-runner`) — that needs the tools, compilers and network, and is exercised by running the gate itself and in CI (T-0038).
+
+### Mutation testing (mutmut)
+
+`scripts/code_gates` carries its `mutmut` configuration in `setup.cfg` (`[mutmut]`: `source_paths = scripts/code_gates`, `also_copy` for `scripts/tests` and `scripts/code-gates`, test selection `scripts/tests`); artifacts go to `mutants/`, which is gitignored. Run it from the repository root with mutmut 3.10.0 (`pipx install mutmut`):
+
+```bash
+~/.local/bin/mutmut run        # full run over the package
+~/.local/bin/mutmut results    # everything that was not killed
+```
+
+Last full run from scratch (no cached statuses): 3425 mutants in about 3 minutes — 3391 killed, 34 survived, 0 timeouts, 0 without tests; the round-2 review run of the same package before these tests had 1708 survivors and 47 mutants without tests. CI does NOT run the Python mutation gate — it stays a manual run before large changes to the package, while Go code is covered by the diff-scoped `scripts/mutation-gate.sh` in the `Mutation` job; re-checking only the surviving names (`mutmut run <names…>`) takes about a minute.
+
+All 34 survivors are equivalent mutants — killing one would mean changing behaviour, not adding a test:
+
+| Module | Mutants | Why they survive |
+|--------|---------|------------------|
+| `cli.py` | `collect_rows` 4 | the initial `failure = ""` is never read: `--diff` reassigns it, and without `--diff` the only read is guarded by `args.diff` |
+| `gates.py` | `allowed_secret_digest` 4, 6, 10 | a mutated default of `item.get("File", …)` still ends in `False` — the early return, or `OSError` on a path that does not exist |
+| `gates.py` | `allowed_secret_digest` 38 | `"UTF-8"` is the same codec as `"utf-8"` |
+| `gates.py` | `code_leaks` 10, 17, 19, 23 | the mutated defaults sit in the second condition, which the first condition already filtered out; `Path("XXXX").suffix == ""` does not change the filter |
+| `gates.py` | `comment_body_line` 25, 26, 31, 32 | both ternary branches are equivalent: after `lstrip("/*")` the first character is never `*`, and `lstrip(None)` strips what `.strip()` strips anyway |
+| `gates.py` | `comment_violations` 3, 5, 28 | `None` instead of `False` is falsy in every use |
+| `crap.py` | `go_crap_bad` 15, 17; `lcov_crap_bad` 15, 17; `python_crap_bad` 21, 23, 25, 27 | the mutated `.get` defaults are unreachable: a non-empty `key` comes from `pick` over the same mapping, so it is always present there (`python_crap_bad` 25, 27 mutate the outer `report.get("files", …)` default, which is only evaluated when `key` was already found in that mapping) |
+| `crap.py` | `go_crap_bad` 13; `lcov_crap_bad` 13; `python_crap_bad` 19 | the `if key else` guard is dropped, but `key` is `None` exactly when `pick` found no match, and `.get(None, …)` returns the same default as the `else` branch — an empty block list/dict, after which the function skips the entry with `continue` |
+| `crap.py` | `parse_lcov` 2 | `current = ""` is as falsy as `None` |
+| `crap.py` | `python_crap_bad` 53 | default `lineno` 1 instead of 0: coverage line numbers start at 1, so the ranges `0..end` and `1..end` are the same |
+| `crap.py` | `python_crap_bad` 81 | default `complexity` 2 instead of 1: `crap(1, 0) = 2` and `crap(2, 0) = 6`, both below `CRAP_LIMIT` 30 |
+| `tools.py` | `cpp_status` 9, 10, 11, 12 | mutated keys `configure-failed` and `build-failed` fall through to `.get(status, FAIL)`, which is the same `FAIL` |
 
 ## Race detector
 
