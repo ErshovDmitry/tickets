@@ -57,6 +57,8 @@ go install honnef.co/go/tools/cmd/staticcheck@v0.8.1   # install staticcheck (sa
 
 `scripts/code-gates` is the project-local copy of the code-gates quality gate and the only source of truth for it (moved from `~/.local/bin/code-gates` on 2026-12-24 by owner decision); the installed `~/.local/bin/code-gates` is neither used nor edited. Run it as `python3 scripts/code-gates [--diff] [--base REF] [--no-tests] [--mutation]`: `--diff` checks static gates over changed files only, `--diff --base REF` adds the files changed between merge-base(`REF`, `HEAD`) and `HEAD`; `--base` without `--diff` is rejected. Thresholds: file 400 lines (warn 300), function 80 lines / CCN 25 (warn 50/15), comments only `WHY:` or a `TODO` with a ticket link, CRAP ≤ 30, secrets via gitleaks; the `CRAP[go]` gate uses `go test -coverprofile` plus lizard. Tool changes go through an ordinary pull request.
 
+The comment gate is disabled in this repository (`COMMENTS_GATE = False`, T-0006): the "comments only `WHY:`/`TODO`" rule applies to new code written under the dev profile, not to the Go documentation convention; enabling it again is a single constant.
+
 The file has no extension and is deliberately outside the gate's own `CODE_EXT`, so its size, function, comment and CRAP gates do not apply to it; its size is an accepted exception (moved from `~/.local/bin/code-gates` with the T-0007 changes), and splitting it into modules by responsibility is a separate ticket (T-0038).
 
 ## Race detector

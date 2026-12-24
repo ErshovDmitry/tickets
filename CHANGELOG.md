@@ -19,6 +19,7 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 - `ticket normalize` now exits 1 when a ticket is skipped for incomplete metadata (other files are still normalized); the warning text and ticket format are unchanged (T-0018)
 - lock acquisition retries a swapped `.lock` file with a bounded jittered backoff (2 s budget counted from the first detected swap, on both the blocking and the polling acquire path) and reports a distinct `lock: lock file keeps being replaced` error instead of a busy error (T-0030)
 - `ticket help` and the `ticket-cli` skill copies no longer claim that `normalize --dry-run` writes nothing: it rewrites no ticket files, while a store open still sweeps orphaned `.tmp` files of finished writers (T-0026)
+- code-gates: comment gate disabled for this repository; Go doc comments are not WHY-only (T-0006)
 - Text output (`show` plain, `show --section`, `list`, `search`, help and stderr diagnostics) now escapes control characters: C0 except LF/TAB and DEL as `\xNN`, C1 and bidi/zero-width format runes as `\uNNNN`, invalid UTF-8 byte by byte; `--json` output is unchanged (T-0020)
 
 ### Fixed
