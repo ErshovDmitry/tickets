@@ -133,6 +133,34 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
 - **Suppression:** none (not a zizmor finding)
 - **Links:** T-0025, review plan/plan_review/t-0025/r1-code-review.md
 
+## (g) `.tmp` sweep: symlink swapped in after the check (T-0025)
+
+- **Risk:** `sweepHostTmp` (`internal/store/tmpclean.go`) validates
+  `<dir>/.tmp` with `os.Lstat` (`requireRealDir`) and then reads it with
+  `os.ReadDir`, which follows a symlink. A symlink planted in the window
+  between the two calls is followed, and the sweep then removes
+  `.T-NNNN-<status>.<pid>-<nanos>.md.tmp` names in the target tree that its
+  rules select (pid rules for the own-host directory, the 7-day age rule for
+  a foreign one).
+- **Scenario:** the sweep runs on store open (`sweepOrphanTmp` in
+  `newStoreWithOptions`), without the store flock, so nothing serialises the
+  check against the read. Planting the symlink needs write access to the
+  tickets directory — the same primitive the accepted T-0078 window in
+  `validArchiveDir` assumes, and whoever holds it can already corrupt
+  tickets. Only names carrying both the `.T-` prefix and the `.md.tmp`
+  suffix are candidates, so ticket files and foreign `.tmp` files are never
+  removed.
+- **Control:** accepted as the same class as the write-side window recorded
+  at `ensureTmpDir` (`internal/store/tmpfile.go`): containment, not a
+  boundary against the directory's owner. Triggers for tightening: a store
+  shared with writers that are not trusted with the tickets directory, or a
+  sweep rewritten on `os.Root` (the precedent is
+  `internal/cli/cmd_stores_migrate_backup.go`), which would close the window
+  at the cost of replacing the swappable `readDir` seam the failure-path
+  tests depend on.
+- **Suppression:** none (not a zizmor finding)
+- **Links:** T-0025, T-0078, review plan/plan_review/t-0025/r2-code-review.md
+
 ## Audit log
 
 | Date | zizmor | Repo commit | Vendored bundle SHA-256 | Vendored root SHA-256 | Audit result | Next review |

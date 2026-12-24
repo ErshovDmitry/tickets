@@ -179,7 +179,10 @@ func hostTmpTag() string {
 
 // normalizeHostTag lower-cases name and keeps only [a-z0-9._-]; every other
 // byte becomes "_" so no tag can escape its directory or collide with a
-// separator. An empty result falls back to tmpTagUnknown.
+// separator. An empty result, and a tag filepath.Join would collapse (the
+// dot entries "." and "..", which a kernel accepts as a hostname), fall back
+// to tmpTagUnknown: joined into <dir>/.tmp/<tag> they would put the tmp
+// outside the host directory (T-0025).
 func normalizeHostTag(name string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(name) {
@@ -189,10 +192,11 @@ func normalizeHostTag(name string) string {
 		}
 		b.WriteByte('_')
 	}
-	if b.Len() == 0 {
+	tag := b.String()
+	if tag == "" || tag == "." || tag == ".." {
 		return tmpTagUnknown
 	}
-	return b.String()
+	return tag
 }
 
 func isHostTagRune(r rune) bool {

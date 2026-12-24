@@ -1,6 +1,6 @@
 package store
 
-// T-0025 r1, write side: writeTmp never follows a symlink at <dir>/.tmp or at
+// T-0025 r1, write side: writeTmp rejects a symlink at <dir>/.tmp or at
 // a host directory under it, and it re-creates a host directory that a
 // concurrent sweep removed between the MkdirAll and the O_EXCL open.
 
@@ -28,6 +28,27 @@ func TestWriteTmp_RefusesSymlinkedTmpRoot(t *testing.T) {
 		t.Fatalf("writeTmp err = %v, want ErrTmpDirInvalid", err)
 	}
 	assertDirEmpty(t, outside)
+}
+
+// TestWriteTmp_DotHostnameStaysInsideTmpRoot pins the collapse guard: a
+// hostname of "." or ".." (both accepted by the kernel) must not let
+// filepath.Join drop the host directory, so the tmp lands in
+// <dir>/.tmp/<unknown>/ like every other host's.
+func TestWriteTmp_DotHostnameStaysInsideTmpRoot(t *testing.T) {
+	for _, host := range []string{".", ".."} {
+		t.Run(host, func(t *testing.T) {
+			swapHostname(t, func() (string, error) { return host, nil })
+			s, dir := newStore(t)
+			tmpPath, err := s.writeTmp(1, "open", []byte("body"), dir)
+			if err != nil {
+				t.Fatalf("writeTmp: %v", err)
+			}
+			want := filepath.Join(dir, tmpRootName, tmpTagUnknown)
+			if got := filepath.Dir(tmpPath); got != want {
+				t.Fatalf("tmp dir = %s, want %s", got, want)
+			}
+		})
+	}
 }
 
 // TestWriteTmp_RefusesSymlinkedHostDir pins the same guard one level down.

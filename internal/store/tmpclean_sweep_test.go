@@ -1,6 +1,6 @@
 package store
 
-// T-0025 r1, sweep side: the sweep never follows a symlink at <dir>/.tmp or at
+// T-0025 r1, sweep side: the sweep rejects a symlink at <dir>/.tmp or at
 // a host directory under it, and a file lying directly in .tmp/ is swept by
 // age alone. The pid-rule and log-record contracts of the own-host directory
 // stay pinned by tmpclean_test.go; the write side lives in

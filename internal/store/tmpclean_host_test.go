@@ -233,12 +233,40 @@ func TestHostTmpTag_NormalizesHostname(t *testing.T) {
 		{"Zulu-09", "zulu-09"},
 		{"HOST A/B", "host_a_b"},
 		{"", tmpTagUnknown},
+		{".", tmpTagUnknown},
+		{"..", tmpTagUnknown},
+		{"...", "..."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.host, func(t *testing.T) {
 			swapHostname(t, func() (string, error) { return tc.host, nil })
 			if got := hostTmpTag(); got != tc.want {
 				t.Fatalf("hostTmpTag(%q) = %q, want %q", tc.host, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestNew_SweepDotHostnameKeepsTmpInsideRoot pins the sweep side of the same
+// guard: a host named "." or ".." gets the ordinary host directory, so its
+// orphaned .tmp is removed by the pid rules and nothing outside .tmp is
+// touched.
+func TestNew_SweepDotHostnameKeepsTmpInsideRoot(t *testing.T) {
+	for _, host := range []string{".", ".."} {
+		t.Run(host, func(t *testing.T) {
+			swapHostname(t, func() (string, error) { return host, nil })
+			dir := t.TempDir()
+			orphan := plantIn(t, foreignTmpDir(t, dir, tmpTagUnknown), spawnDeadPID(t))
+			stray := plantIn(t, dir, spawnDeadPID(t))
+
+			if _, err := New(dir); err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			if exists(t, orphan) {
+				t.Errorf("orphaned .tmp %s of host %q survived the sweep", filepath.Base(orphan), host)
+			}
+			if !exists(t, stray) {
+				t.Errorf("fresh flat .tmp %s in %s was removed by the pid rule", filepath.Base(stray), dir)
 			}
 		})
 	}
