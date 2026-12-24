@@ -1,5 +1,3 @@
-import importlib.machinery
-import importlib.util
 import shutil
 import subprocess
 import sys
@@ -8,16 +6,14 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-GATE = Path(__file__).resolve().parents[1] / "code-gates"
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+GATE = SCRIPTS_DIR / "code-gates"
 
-# WHY: загрузка файла без расширения пишет scripts/__pycache__ рядом с кодом — мусор в git status.
+# WHY: загрузка пакета пишет scripts/code_gates/__pycache__ рядом с кодом — мусор в git status.
 sys.dont_write_bytecode = True
-loader = importlib.machinery.SourceFileLoader("code_gates", str(GATE))
-spec = importlib.util.spec_from_loader("code_gates", loader)
-code_gates = importlib.util.module_from_spec(spec)
-# WHY: @dataclass ищет свой класс в sys.modules[cls.__module__] — без регистрации модуля exec падает на python 3.14.
-sys.modules["code_gates"] = code_gates
-loader.exec_module(code_gates)
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+from code_gates import core, crap, gates
 
 HOOKS = """package fixture
 
@@ -64,9 +60,9 @@ class CrapGoTest(unittest.TestCase):
             source = root / "hooks.go"
             source.write_text(HOOKS, encoding="utf-8")
             (root / "hooks_test.go").write_text(HOOKS_TEST, encoding="utf-8")
-            row = code_gates.gate_crap_go(root, [source])
+            row = crap.gate_crap_go(root, [source])
         self.assertEqual(row.gate, "CRAP[go]")
-        self.assertNotEqual(row.status, code_gates.FAIL, row.detail)
+        self.assertNotEqual(row.status, core.FAIL, row.detail)
 
 
 class CommentsGateTest(unittest.TestCase):
@@ -75,8 +71,8 @@ class CommentsGateTest(unittest.TestCase):
             root = Path(tmp)
             path = root / "a.py"
             path.write_text("# простой комментарий\nX = 1\n", encoding="utf-8")
-            row = code_gates.gate_comments(root, [path])
-        self.assertEqual(row.status, code_gates.SKIP, row.detail)
+            row = gates.gate_comments(root, [path])
+        self.assertEqual(row.status, core.SKIP, row.detail)
         self.assertEqual(row.gate, "комментарии")
 
     def test_comments_gate_enabled_flags_bare_comment(self):
@@ -84,27 +80,27 @@ class CommentsGateTest(unittest.TestCase):
             root = Path(tmp)
             path = root / "a.py"
             path.write_text("# простой комментарий\nX = 1\n", encoding="utf-8")
-            with unittest.mock.patch.object(code_gates, "COMMENTS_GATE", True):
-                row = code_gates.gate_comments(root, [path])
-        self.assertEqual(row.status, code_gates.FAIL, row.detail)
+            with unittest.mock.patch.object(gates, "COMMENTS_GATE", True):
+                row = gates.gate_comments(root, [path])
+        self.assertEqual(row.status, core.FAIL, row.detail)
 
     def test_comments_gate_enabled_passes_file_without_comments(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "a.py"
             path.write_text("VALUE = 1\n", encoding="utf-8")
-            with unittest.mock.patch.object(code_gates, "COMMENTS_GATE", True):
-                row = code_gates.gate_comments(root, [path])
-        self.assertEqual(row.status, code_gates.OK, row.detail)
+            with unittest.mock.patch.object(gates, "COMMENTS_GATE", True):
+                row = gates.gate_comments(root, [path])
+        self.assertEqual(row.status, core.OK, row.detail)
 
     def test_comments_gate_enabled_passes_why_comment(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "a.py"
             path.write_text("# WHY: потому что так надо\nX = 1\n", encoding="utf-8")
-            with unittest.mock.patch.object(code_gates, "COMMENTS_GATE", True):
-                row = code_gates.gate_comments(root, [path])
-        self.assertEqual(row.status, code_gates.OK, row.detail)
+            with unittest.mock.patch.object(gates, "COMMENTS_GATE", True):
+                row = gates.gate_comments(root, [path])
+        self.assertEqual(row.status, core.OK, row.detail)
 
 
 class ChangedFilesTest(unittest.TestCase):
@@ -113,7 +109,7 @@ class ChangedFilesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             base = git_repo_with_two_commits(root)
-            rc, files, error = code_gates.changed_files(root, base=base)
+            rc, files, error = core.changed_files(root, base=base)
             names = {path.name for path in files}
         self.assertEqual(rc, 0, error)
         self.assertIn("second.py", names)
@@ -142,6 +138,14 @@ class CliBaseTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("--base требует --diff", proc.stderr)
+
+    def test_cli_help_exits_zero(self):
+        proc = subprocess.run(
+            [sys.executable, str(GATE), "--help"],
+            cwd=GATE.parent, capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("--no-tests", proc.stdout)
 
 
 if __name__ == "__main__":
