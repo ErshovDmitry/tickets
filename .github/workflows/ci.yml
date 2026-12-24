@@ -345,3 +345,36 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: ./scripts/mutation-gate.sh --base "$BASE_SHA"
+
+  # WHY: PR-only advisory (T-0036) — main is not gated and this job is not a
+  # required check, so a red status never blocks a merge.
+  crap:
+    name: CRAP (advisory)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: github.event_name == 'pull_request'
+    # WHY: a full scripts/crap.sh run takes ~8 minutes plus toolchain setup.
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # WHY: zizmor artipacked — no git credentials needed after checkout.
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          # WHY: go.mod owns the Go version; a floating literal would drift.
+          go-version-file: go.mod
+          # WHY: no cache write — a new cache-poisoning finding breaks the zizmor baseline.
+          cache: false
+
+      - name: Install gocyclo (pinned)
+        run: |
+          go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: CRAP report (advisory)
+        run: ./scripts/crap.sh -n 800 --threshold 30

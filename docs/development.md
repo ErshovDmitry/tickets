@@ -100,6 +100,12 @@ In CI the job `Mutation` (`.github/workflows/ci.yml`) runs only on `pull_request
 
 Both `scripts/mutation-gate.sh` and `scripts/mutation.sh` pin gremlins to `v0.10.1`. Why v0.10.1: gremlins v0.6.0 `--diff` keys diff files repo-relative (`internal/paths/x.go`) but matches token positions package-relative (`x.go`), so it silently skips mutants in subpackages; v0.10.1 fixes that matching. gremlins v0.10.1 itself requires Go >= 1.27 to build/run, whereas `go.mod` is still on Go 1.26 — build gremlins with a Go 1.27 toolchain. For the non-diff runner and report fields see [mutation-testing.md](mutation-testing.md).
 
+## CRAP advisory job
+
+`scripts/crap.sh` ranks production Go functions by CRAP = CC^2 * (1 - cov/100)^3 + CC, from gocyclo v0.6.0 complexity and `go test ./... -coverprofile` coverage; it writes nothing into the repository. Without `--threshold` it prints the report and exits 0. With `--threshold N` (integer >= 0; any other value exits 2) it prints a `threshold: CRAP > N — M function(s) exceed` block and exits 1 as soon as one measured function is strictly above N, and `threshold: CRAP > N — none exceed` with exit 0 otherwise.
+
+In CI the job `CRAP (advisory)` (`.github/workflows/ci.yml`) runs only on `pull_request` (`if: github.event_name == 'pull_request'`) and executes `./scripts/crap.sh -n 800 --threshold 30`, i.e. the full ranking with the `> 30` threshold. The job is advisory: it is not a required check, so a red status does not block a merge, and `main` is not gated (T-0036). Treat a red job as an ordinary finding: cover the function with tests, simplify it, or open a ticket — never lower the threshold in the workflow to make the check green.
+
 ## Benchmarks
 
 Store benchmarks come in two tiers:

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # scripts/crap.sh - advisory CRAP ranking for production Go functions.
 #
-# CRAP = CC^2 * (1 - cov/100)^3 + CC   (skill "crap": an ordering hint, never a gate)
+# CRAP = CC^2 * (1 - cov/100)^3 + CC   (advisory ranking; a gate only via --threshold)
 #   CC  - cyclomatic complexity reported by gocyclo v0.6.0
 #   cov - per-function statement coverage from go test ./... + go tool cover -func
 #
 # Read-only: writes nothing into the repository (temporary dir only), no network.
 # Linux/macOS only; Windows is out of scope (gocyclo/cover path handling).
 #
-# Exit codes: 0 report, 1 environment/baseline failure or empty join, 2 bad arguments.
+# Exit codes: 0 report, 1 environment/baseline failure, empty join or CRAP above
+# --threshold, 2 bad arguments.
 set -euo pipefail
 
 # Locale must be set before the first numeric printf: under ru_RU.UTF-8 the bash
@@ -25,25 +26,29 @@ die() {
 
 usage() {
   cat <<'EOF'
-Usage: crap.sh [-n TOP] [--pkg NAME[,NAME...]] [--root DIR] [-h]
+Usage: crap.sh [-n TOP] [--threshold N] [--pkg NAME[,NAME...]] [--root DIR] [-h]
 
 Advisory CRAP report: CRAP = CC^2 * (1 - cov/100)^3 + CC for every production
-function, highest risk first. No thresholds, no gate.
+function, highest risk first. No gate unless --threshold is given.
 
   -n TOP     rows per block (default 20)
+  --threshold N  exit 1 when a measured function has CRAP strictly above N
+                 (integer >= 0; without it the exit code stays 0)
   --pkg      restrict to gocyclo package names, comma separated, repeatable
              (known: cli domain lock main paths store)
   --root DIR Go module root containing go.mod (default: parent of this script)
   -h         this help
 
 gocyclo lookup order: $GOCYCLO, then PATH, then $HOME/go/bin/gocyclo (v0.6.0).
-Exit codes: 0 report, 1 environment/baseline/empty join, 2 bad arguments.
+Exit codes: 0 report, 1 environment/baseline/empty join or CRAP above --threshold,
+2 bad arguments.
 EOF
 }
 
 top=20
 pkg_sel=""
 root=""
+threshold=""
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -58,6 +63,14 @@ while [ $# -gt 0 ]; do
       esac
       [ "$2" -ge 1 ] || die "-n must be an integer >= 1, got '$2'" 2
       top=$2
+      shift 2
+      ;;
+    --threshold)
+      [ $# -ge 2 ] || die "--threshold requires a value" 2
+      case $2 in
+        ''|*[!0-9]*) die "--threshold must be an integer >= 0, got '$2'" 2 ;;
+      esac
+      threshold=$2
       shift 2
       ;;
     --pkg)
@@ -179,7 +192,7 @@ awk -F'\t' -v pkgs="$pkg_sel" -v ufile="$tmpdir/unmeasured.tsv" -v sfile="$tmpdi
     crapsum += crap
     ccsum += $1
     covsum += cov
-    printf "%.1f\t%d\t%.1f\t%s\t%s\t%s:%s\n", crap, $1, cov, $2, $3, $4, $5
+    printf "%.1f\t%d\t%.1f\t%s\t%s\t%s:%s\t%.10f\n", crap, $1, cov, $2, $3, $4, $5, crap
   }
   END {
     close(ufile)
@@ -225,3 +238,26 @@ awk -F'\t' -v n="$top" -v cnt="$uc_count" '
     if (++rows <= n) printf "%-8.1f %-4d %-6.1f %-8s %-32s %s\n", $1, $2, $3, $4, $5, $6
   }
   END { if (rows > n) printf "... %d more\n", rows - n }' "$tmpdir/sorted.tsv"
+
+# WHY: the threshold is compared against the raw CRAP column ($7), not the
+# rounded display column ($1), so a function at exactly N passes and N+epsilon fails.
+if [ -n "$threshold" ]; then
+  threshold_rc=0
+  awk -F'\t' -v n="$top" -v th="$threshold" '
+    $7 + 0 > th + 0 { rows[++count] = $0 }
+    END {
+      if (count == 0) {
+        printf "threshold: CRAP > %d — none exceed\n", th
+        exit 0
+      }
+      printf "\nthreshold: CRAP > %d — %d function(s) exceed\n", th, count
+      for (i = 1; i <= count && i <= n; i++) {
+        split(rows[i], f, "\t")
+        printf "%-8.1f %-4d %-6.1f %-8s %-32s %s\n", f[1], f[2], f[3], f[4], f[5], f[6]
+      }
+      if (count > n) printf "... %d more\n", count - n
+      exit 1
+    }' "$tmpdir/sorted.tsv" || threshold_rc=$?
+  [ "$threshold_rc" -le 1 ] || die "threshold comparison failed (awk exit $threshold_rc)" 1
+  exit "$threshold_rc"
+fi
