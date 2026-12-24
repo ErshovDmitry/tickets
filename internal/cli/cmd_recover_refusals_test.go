@@ -17,109 +17,122 @@ import (
 )
 
 func TestRecoverRefusalsUseTypedExitCodes(t *testing.T) {
-	// The forged file stays a *parseable* ticket: only a foreign trailer is
-	// appended, so the run reaches the divergence branch instead of failing
-	// early on an unreadable H1 (T-0159 review fix).
-	t.Run("divergent is exit 2", func(t *testing.T) {
-		dir := t.TempDir()
-		_, newPath := crashPair(t, dir)
-		body, err := os.ReadFile(newPath)
-		if err != nil {
-			t.Fatalf("read new: %v", err)
-		}
-		if err := os.WriteFile(newPath, append(body, []byte("\n<!-- foreign -->\n")...), 0o644); err != nil {
-			t.Fatalf("forge divergent new: %v", err)
-		}
-		before := treeState(t, dir)
-		_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-done.md", "--yes")
-		if code != exitAmbiguous {
-			t.Fatalf("divergent: code=%d want %d (stderr=%q)", code, exitAmbiguous, stderr)
-		}
-		if !strings.Contains(stderr, "T-0001-done.md") {
-			t.Errorf("divergence refusal must name the selected file, got %q", stderr)
-		}
-		assertSameTree(t, dir, before)
-	})
+	t.Run("divergent is exit 2", assertRecoverDivergentIsAmbiguous)
+	t.Run("same status is exit 2", assertRecoverSameStatusIsAmbiguous)
+	t.Run("selection outside the pair is exit 1", assertRecoverSelectionOutsidePair)
+	t.Run("single mismatch is exit 1", assertRecoverSingleMismatchRefused)
+	t.Run("keep old is exit 1", assertRecoverKeepOldRefused)
+	t.Run("not found is exit 1", assertRecoverNotFoundRefused)
+}
 
-	// A same-status pair is only reachable across tickets/ and archive/: the
-	// file name carries the status, so two identical names are required.
-	t.Run("same status is exit 2", func(t *testing.T) {
-		dir := t.TempDir()
-		if _, se, code := runRecoverCLI(t, dir, "new", "same status"); code != 0 {
-			t.Fatalf("seed new: code=%d stderr=%q", code, se)
-		}
-		openPath := filepath.Join(dir, "T-0001-open.md")
-		body, err := os.ReadFile(openPath)
-		if err != nil {
-			t.Fatalf("read open: %v", err)
-		}
-		archiveDir := filepath.Join(dir, "archive")
-		if err := os.MkdirAll(archiveDir, 0o755); err != nil {
-			t.Fatalf("mkdir archive: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(archiveDir, "T-0001-open.md"), body, 0o644); err != nil {
-			t.Fatalf("clone into archive: %v", err)
-		}
-		before := treeState(t, dir)
-		_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-open.md", "--yes")
-		if code != exitAmbiguous {
-			t.Fatalf("same status: code=%d want %d (stderr=%q)", code, exitAmbiguous, stderr)
-		}
-		assertSameTree(t, dir, before)
-	})
+// The forged file stays a *parseable* ticket: only a foreign trailer is
+// appended, so the run reaches the divergence branch instead of failing
+// early on an unreadable H1 (T-0159 review fix).
+func assertRecoverDivergentIsAmbiguous(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	_, newPath := crashPair(t, dir)
+	body, err := os.ReadFile(newPath)
+	if err != nil {
+		t.Fatalf("read new: %v", err)
+	}
+	if err := os.WriteFile(newPath, append(body, []byte("\n<!-- foreign -->\n")...), 0o644); err != nil {
+		t.Fatalf("forge divergent new: %v", err)
+	}
+	before := treeState(t, dir)
+	_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-done.md", "--yes")
+	if code != exitAmbiguous {
+		t.Fatalf("divergent: code=%d want %d (stderr=%q)", code, exitAmbiguous, stderr)
+	}
+	if !strings.Contains(stderr, "T-0001-done.md") {
+		t.Errorf("divergence refusal must name the selected file, got %q", stderr)
+	}
+	assertSameTree(t, dir, before)
+}
 
-	// A well-formed basename that is neither half of the pair is a plain
-	// refusal, not an ambiguity.
-	t.Run("selection outside the pair is exit 1", func(t *testing.T) {
-		dir := t.TempDir()
-		crashPair(t, dir)
-		before := treeState(t, dir)
-		_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-wip.md", "--yes")
-		if code != 1 {
-			t.Fatalf("selection not in pair: code=%d want 1 (stderr=%q)", code, stderr)
-		}
-		if !strings.Contains(stderr, "T-0001-wip.md") {
-			t.Errorf("selection refusal must name the selected file, got %q", stderr)
-		}
-		assertSameTree(t, dir, before)
-	})
+// A same-status pair is only reachable across tickets/ and archive/: the
+// file name carries the status, so two identical names are required.
+func assertRecoverSameStatusIsAmbiguous(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	if _, se, code := runRecoverCLI(t, dir, "new", "same status"); code != 0 {
+		t.Fatalf("seed new: code=%d stderr=%q", code, se)
+	}
+	openPath := filepath.Join(dir, "T-0001-open.md")
+	body, err := os.ReadFile(openPath)
+	if err != nil {
+		t.Fatalf("read open: %v", err)
+	}
+	archiveDir := filepath.Join(dir, "archive")
+	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
+		t.Fatalf("mkdir archive: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(archiveDir, "T-0001-open.md"), body, 0o644); err != nil {
+		t.Fatalf("clone into archive: %v", err)
+	}
+	before := treeState(t, dir)
+	_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-open.md", "--yes")
+	if code != exitAmbiguous {
+		t.Fatalf("same status: code=%d want %d (stderr=%q)", code, exitAmbiguous, stderr)
+	}
+	assertSameTree(t, dir, before)
+}
 
-	// One file remains and it is not the selected new file.
-	t.Run("single mismatch is exit 1", func(t *testing.T) {
-		dir := t.TempDir()
-		if _, se, code := runRecoverCLI(t, dir, "new", "lonely"); code != 0 {
-			t.Fatalf("seed new: code=%d stderr=%q", code, se)
-		}
-		before := treeState(t, dir)
-		_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-done.md", "--yes")
-		if code != 1 {
-			t.Fatalf("single mismatch: code=%d want 1 (stderr=%q)", code, stderr)
-		}
-		assertSameTree(t, dir, before)
-	})
+// A well-formed basename that is neither half of the pair is a plain
+// refusal, not an ambiguity.
+func assertRecoverSelectionOutsidePair(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	crashPair(t, dir)
+	before := treeState(t, dir)
+	_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-wip.md", "--yes")
+	if code != 1 {
+		t.Fatalf("selection not in pair: code=%d want 1 (stderr=%q)", code, stderr)
+	}
+	if !strings.Contains(stderr, "T-0001-wip.md") {
+		t.Errorf("selection refusal must name the selected file, got %q", stderr)
+	}
+	assertSameTree(t, dir, before)
+}
 
-	t.Run("keep old is exit 1", func(t *testing.T) {
-		dir := t.TempDir()
-		crashPair(t, dir)
-		before := treeState(t, dir)
-		_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-open.md", "--yes")
-		if code != 1 {
-			t.Fatalf("keep old: code=%d want 1 (stderr=%q)", code, stderr)
-		}
-		if !strings.Contains(stderr, "T-0001-done.md") {
-			t.Errorf("keep-old refusal must name the file to recover first, got %q", stderr)
-		}
-		assertSameTree(t, dir, before)
-	})
+// One file remains and it is not the selected new file.
+func assertRecoverSingleMismatchRefused(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	if _, se, code := runRecoverCLI(t, dir, "new", "lonely"); code != 0 {
+		t.Fatalf("seed new: code=%d stderr=%q", code, se)
+	}
+	before := treeState(t, dir)
+	_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-done.md", "--yes")
+	if code != 1 {
+		t.Fatalf("single mismatch: code=%d want 1 (stderr=%q)", code, stderr)
+	}
+	assertSameTree(t, dir, before)
+}
 
-	t.Run("not found is exit 1", func(t *testing.T) {
-		dir := t.TempDir()
-		crashPair(t, dir)
-		_, stderr, code := runRecoverCLI(t, dir, "recover", "7", "T-0007-done.md", "--yes")
-		if code != 1 {
-			t.Fatalf("not found: code=%d want 1 (stderr=%q)", code, stderr)
-		}
-	})
+func assertRecoverKeepOldRefused(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	crashPair(t, dir)
+	before := treeState(t, dir)
+	_, stderr, code := runRecoverCLI(t, dir, "recover", "1", "T-0001-open.md", "--yes")
+	if code != 1 {
+		t.Fatalf("keep old: code=%d want 1 (stderr=%q)", code, stderr)
+	}
+	if !strings.Contains(stderr, "T-0001-done.md") {
+		t.Errorf("keep-old refusal must name the file to recover first, got %q", stderr)
+	}
+	assertSameTree(t, dir, before)
+}
+
+func assertRecoverNotFoundRefused(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	crashPair(t, dir)
+	_, stderr, code := runRecoverCLI(t, dir, "recover", "7", "T-0007-done.md", "--yes")
+	if code != 1 {
+		t.Fatalf("not found: code=%d want 1 (stderr=%q)", code, stderr)
+	}
 }
 
 // TestRecoverSingleMismatchNamesRemainingFile pins the dedicated single-

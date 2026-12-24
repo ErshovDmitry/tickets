@@ -92,187 +92,226 @@ func (f runErrReadFS) Open(name string) (fs.File, error) {
 	return f.fsys.Open(name)
 }
 
+var usageFallbackFiles = fstest.MapFS{
+	"templates/usage.ru.txt": &fstest.MapFile{Data: []byte("RU-BODY")},
+	"templates/usage.en.txt": &fstest.MapFile{Data: []byte("EN-BODY")},
+}
+
 func TestUsageFromFallbackMatrix(t *testing.T) {
-	files := fstest.MapFS{
-		"templates/usage.ru.txt": &fstest.MapFile{Data: []byte("RU-BODY")},
-		"templates/usage.en.txt": &fstest.MapFile{Data: []byte("EN-BODY")},
-	}
+	files := usageFallbackFiles
 
-	t.Run("selected language", func(t *testing.T) {
-		var b bytes.Buffer
-		if err := usageFrom(&b, domain.LangRU, files, nil); err != nil {
-			t.Fatalf("usageFrom = %v, want nil", err)
-		}
-		if got, want := b.String(), versionLine()+"RU-BODY"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
-	})
-
+	t.Run("selected language", func(t *testing.T) { assertUsageSelectedLanguage(t, files) })
 	t.Run("selected missing falls back to EN with error naming language and path", func(t *testing.T) {
-		var b bytes.Buffer
-		err := usageFrom(&b, domain.Lang("zz"), files, nil)
-		if !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("usageFrom error = %v, want fs.ErrNotExist", err)
-		}
-		if !strings.Contains(err.Error(), "\"zz\"") {
-			t.Fatalf("usageFrom error = %q, want it to name the requested language %q", err, "zz")
-		}
-		if !strings.Contains(err.Error(), "templates/usage.zz.txt") {
-			t.Fatalf("usageFrom error = %q, want it to name the selected path", err)
-		}
-		if got, want := b.String(), versionLine()+"EN-BODY"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
+		assertUsageMissingSelectedFallsBackToEN(t, files)
 	})
-
-	t.Run("neither resource writes nothing", func(t *testing.T) {
-		var b bytes.Buffer
-		err := usageFrom(&b, domain.LangRU, fstest.MapFS{}, nil)
-		if err == nil {
-			t.Fatal("usageFrom = nil, want an error")
-		}
-		if b.Len() != 0 {
-			t.Fatalf("stdout = %q, want empty", b.String())
-		}
-	})
-
-	t.Run("valid selected render never reads EN", func(t *testing.T) {
-		readErr := errors.New("EN unreadable")
-		fsys := runErrReadFS{
-			fsys: files,
-			fail: map[string]error{"templates/usage.en.txt": readErr},
-		}
-		var b bytes.Buffer
-		if err := usageFrom(&b, domain.LangRU, fsys, nil); err != nil {
-			t.Fatalf("usageFrom = %v, want nil: EN must not be read when RU is readable", err)
-		}
-		if got, want := b.String(), versionLine()+"RU-BODY"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
-	})
-
+	t.Run("neither resource writes nothing", assertUsageNeitherResourceWritesNothing)
+	t.Run("valid selected render never reads EN", func(t *testing.T) { assertUsageSelectedNeverReadsEN(t, files) })
 	t.Run("valid selected render ignores an unrelated init error", func(t *testing.T) {
-		preload := errors.New("preload failed")
-		var b bytes.Buffer
-		if err := usageFrom(&b, domain.LangRU, files, preload); err != nil {
-			t.Fatalf("usageFrom = %v, want nil: the selected template is readable", err)
-		}
-		if got, want := b.String(), versionLine()+"RU-BODY"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
+		assertUsageSelectedIgnoresInitError(t, files)
 	})
-
 	t.Run("init error is joined on the EN fallback path", func(t *testing.T) {
-		preload := errors.New("preload failed")
-		var b bytes.Buffer
-		err := usageFrom(&b, domain.Lang("zz"), files, preload)
-		if !errors.Is(err, preload) {
-			t.Fatalf("usageFrom error = %v, want the preload error", err)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("usageFrom error = %v, want fs.ErrNotExist for the selected template", err)
-		}
-		if got, want := b.String(), versionLine()+"EN-BODY"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
+		assertUsageJoinsInitErrorOnFallback(t, files)
 	})
-
 	t.Run("non-ErrNotExist selected read error falls back to EN", func(t *testing.T) {
-		readErr := fmt.Errorf("disk on fire: %w", fs.ErrPermission)
-		fsys := runErrReadFS{
-			fsys: files,
-			fail: map[string]error{"templates/usage.zz.txt": readErr},
-		}
-		var b bytes.Buffer
-		err := usageFrom(&b, domain.Lang("zz"), fsys, nil)
-		if !errors.Is(err, fs.ErrPermission) {
-			t.Fatalf("usageFrom error = %v, want fs.ErrPermission", err)
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("usageFrom error = %v, must not be reported as fs.ErrNotExist", err)
-		}
-		if !strings.Contains(err.Error(), "\"zz\"") {
-			t.Fatalf("usageFrom error = %q, want it to name the requested language", err)
-		}
-		if got, want := b.String(), versionLine()+"EN-BODY"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
+		assertUsageNonNotExistReadErrorFallsBack(t, files)
 	})
-
-	t.Run("write error is returned", func(t *testing.T) {
-		writeErr := errors.New("write failed")
-		err := usageFrom(runFailWriter{err: writeErr}, domain.LangRU, files, nil)
-		if !errors.Is(err, writeErr) {
-			t.Fatalf("usageFrom error = %v, want the write error", err)
-		}
-	})
-
-	t.Run("version line and template are two writes", func(t *testing.T) {
-		var w runCountingWriter
-		if err := usageFrom(&w, domain.LangRU, files, nil); err != nil {
-			t.Fatalf("usageFrom = %v, want nil", err)
-		}
-		if w.calls != 2 {
-			t.Fatalf("Write called %d times, want 2 (version line + template)", w.calls)
-		}
-		if got, want := w.buf.String(), versionLine()+"RU-BODY"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("first write (version line) error is returned", func(t *testing.T) {
-		writeErr := errors.New("version write failed")
-		w := &runNthFailWriter{n: 1, err: writeErr}
-		err := usageFrom(w, domain.LangRU, files, nil)
-		if !errors.Is(err, writeErr) {
-			t.Fatalf("usageFrom error = %v, want the version-line write error", err)
-		}
-		if !strings.Contains(err.Error(), "version line") {
-			t.Fatalf("usageFrom error = %q, want it to attribute the version line", err)
-		}
-		// Both stages are attempted: the body write is a separate call and
-		// its own failure would be reported too.
-		if w.call != 2 {
-			t.Fatalf("Write called %d times, want 2", w.call)
-		}
-		if got, want := w.buf.String(), "RU-BODY"; got != want {
-			t.Fatalf("output = %q, want only the body %q when the version line failed", got, want)
-		}
-	})
-
+	t.Run("write error is returned", func(t *testing.T) { assertUsageWriteError(t, files) })
+	t.Run("version line and template are two writes", func(t *testing.T) { assertUsageTwoWrites(t, files) })
+	t.Run("first write (version line) error is returned", func(t *testing.T) { assertUsageFirstWriteError(t, files) })
 	t.Run("second write (template body) error is returned", func(t *testing.T) {
-		writeErr := errors.New("body write failed")
-		w := &runNthFailWriter{n: 2, err: writeErr}
-		err := usageFrom(w, domain.LangRU, files, nil)
-		if !errors.Is(err, writeErr) {
-			t.Fatalf("usageFrom error = %v, want the body write error", err)
-		}
-		if !strings.Contains(err.Error(), "body") {
-			t.Fatalf("usageFrom error = %q, want it to attribute the template body", err)
-		}
-		if got, want := w.buf.String(), versionLine(); got != want {
-			t.Fatalf("output = %q, want only the version line %q", got, want)
-		}
-		if w.call != 2 {
-			t.Fatalf("Write called %d times, want 2", w.call)
-		}
+		assertUsageSecondWriteError(t, files)
 	})
+	t.Run("short write is an error", func(t *testing.T) { assertUsageShortWrite(t, files) })
+	t.Run("second-write short write is an error", func(t *testing.T) { assertUsageSecondWriteShortWrite(t, files) })
+}
 
-	t.Run("short write is an error", func(t *testing.T) {
-		err := usageFrom(runShortWriter{}, domain.LangRU, files, nil)
-		if !errors.Is(err, io.ErrShortWrite) {
-			t.Fatalf("usageFrom error = %v, want io.ErrShortWrite", err)
-		}
-	})
+func assertUsageSelectedLanguage(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	var b bytes.Buffer
+	if err := usageFrom(&b, domain.LangRU, files, nil); err != nil {
+		t.Fatalf("usageFrom = %v, want nil", err)
+	}
+	if got, want := b.String(), versionLine()+"RU-BODY"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
 
-	t.Run("second-write short write is an error", func(t *testing.T) {
-		w := &runNthShortWriter{n: 2}
-		err := usageFrom(w, domain.LangRU, files, nil)
-		if !errors.Is(err, io.ErrShortWrite) {
-			t.Fatalf("usageFrom error = %v, want io.ErrShortWrite for the body write", err)
-		}
-		if got, want := w.buf.String(), versionLine()+"RU-BOD"; got != want {
-			t.Fatalf("output = %q, want %q", got, want)
-		}
-	})
+func assertUsageMissingSelectedFallsBackToEN(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	var b bytes.Buffer
+	err := usageFrom(&b, domain.Lang("zz"), files, nil)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("usageFrom error = %v, want fs.ErrNotExist", err)
+	}
+	if !strings.Contains(err.Error(), "\"zz\"") {
+		t.Fatalf("usageFrom error = %q, want it to name the requested language %q", err, "zz")
+	}
+	if !strings.Contains(err.Error(), "templates/usage.zz.txt") {
+		t.Fatalf("usageFrom error = %q, want it to name the selected path", err)
+	}
+	if got, want := b.String(), versionLine()+"EN-BODY"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
+func assertUsageNeitherResourceWritesNothing(t *testing.T) {
+	t.Helper()
+	var b bytes.Buffer
+	err := usageFrom(&b, domain.LangRU, fstest.MapFS{}, nil)
+	if err == nil {
+		t.Fatal("usageFrom = nil, want an error")
+	}
+	if b.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", b.String())
+	}
+}
+
+func assertUsageSelectedNeverReadsEN(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	readErr := errors.New("EN unreadable")
+	fsys := runErrReadFS{
+		fsys: files,
+		fail: map[string]error{"templates/usage.en.txt": readErr},
+	}
+	var b bytes.Buffer
+	if err := usageFrom(&b, domain.LangRU, fsys, nil); err != nil {
+		t.Fatalf("usageFrom = %v, want nil: EN must not be read when RU is readable", err)
+	}
+	if got, want := b.String(), versionLine()+"RU-BODY"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
+func assertUsageSelectedIgnoresInitError(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	preload := errors.New("preload failed")
+	var b bytes.Buffer
+	if err := usageFrom(&b, domain.LangRU, files, preload); err != nil {
+		t.Fatalf("usageFrom = %v, want nil: the selected template is readable", err)
+	}
+	if got, want := b.String(), versionLine()+"RU-BODY"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
+func assertUsageJoinsInitErrorOnFallback(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	preload := errors.New("preload failed")
+	var b bytes.Buffer
+	err := usageFrom(&b, domain.Lang("zz"), files, preload)
+	if !errors.Is(err, preload) {
+		t.Fatalf("usageFrom error = %v, want the preload error", err)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("usageFrom error = %v, want fs.ErrNotExist for the selected template", err)
+	}
+	if got, want := b.String(), versionLine()+"EN-BODY"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
+func assertUsageNonNotExistReadErrorFallsBack(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	readErr := fmt.Errorf("disk on fire: %w", fs.ErrPermission)
+	fsys := runErrReadFS{
+		fsys: files,
+		fail: map[string]error{"templates/usage.zz.txt": readErr},
+	}
+	var b bytes.Buffer
+	err := usageFrom(&b, domain.Lang("zz"), fsys, nil)
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("usageFrom error = %v, want fs.ErrPermission", err)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("usageFrom error = %v, must not be reported as fs.ErrNotExist", err)
+	}
+	if !strings.Contains(err.Error(), "\"zz\"") {
+		t.Fatalf("usageFrom error = %q, want it to name the requested language", err)
+	}
+	if got, want := b.String(), versionLine()+"EN-BODY"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
+func assertUsageWriteError(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	writeErr := errors.New("write failed")
+	err := usageFrom(runFailWriter{err: writeErr}, domain.LangRU, files, nil)
+	if !errors.Is(err, writeErr) {
+		t.Fatalf("usageFrom error = %v, want the write error", err)
+	}
+}
+
+func assertUsageTwoWrites(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	var w runCountingWriter
+	if err := usageFrom(&w, domain.LangRU, files, nil); err != nil {
+		t.Fatalf("usageFrom = %v, want nil", err)
+	}
+	if w.calls != 2 {
+		t.Fatalf("Write called %d times, want 2 (version line + template)", w.calls)
+	}
+	if got, want := w.buf.String(), versionLine()+"RU-BODY"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
+func assertUsageFirstWriteError(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	writeErr := errors.New("version write failed")
+	w := &runNthFailWriter{n: 1, err: writeErr}
+	err := usageFrom(w, domain.LangRU, files, nil)
+	if !errors.Is(err, writeErr) {
+		t.Fatalf("usageFrom error = %v, want the version-line write error", err)
+	}
+	if !strings.Contains(err.Error(), "version line") {
+		t.Fatalf("usageFrom error = %q, want it to attribute the version line", err)
+	}
+	// Both stages are attempted: the body write is a separate call and
+	// its own failure would be reported too.
+	if w.call != 2 {
+		t.Fatalf("Write called %d times, want 2", w.call)
+	}
+	if got, want := w.buf.String(), "RU-BODY"; got != want {
+		t.Fatalf("output = %q, want only the body %q when the version line failed", got, want)
+	}
+}
+
+func assertUsageSecondWriteError(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	writeErr := errors.New("body write failed")
+	w := &runNthFailWriter{n: 2, err: writeErr}
+	err := usageFrom(w, domain.LangRU, files, nil)
+	if !errors.Is(err, writeErr) {
+		t.Fatalf("usageFrom error = %v, want the body write error", err)
+	}
+	if !strings.Contains(err.Error(), "body") {
+		t.Fatalf("usageFrom error = %q, want it to attribute the template body", err)
+	}
+	if got, want := w.buf.String(), versionLine(); got != want {
+		t.Fatalf("output = %q, want only the version line %q", got, want)
+	}
+	if w.call != 2 {
+		t.Fatalf("Write called %d times, want 2", w.call)
+	}
+}
+
+func assertUsageShortWrite(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	err := usageFrom(runShortWriter{}, domain.LangRU, files, nil)
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("usageFrom error = %v, want io.ErrShortWrite", err)
+	}
+}
+
+func assertUsageSecondWriteShortWrite(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	w := &runNthShortWriter{n: 2}
+	err := usageFrom(w, domain.LangRU, files, nil)
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("usageFrom error = %v, want io.ErrShortWrite for the body write", err)
+	}
+	if got, want := w.buf.String(), versionLine()+"RU-BOD"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
 }

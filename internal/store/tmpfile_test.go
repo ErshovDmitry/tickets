@@ -22,138 +22,138 @@ type scrubCase struct {
 	verify  func(t *testing.T, cause error, path string, got error)
 }
 
+var errScrubCause = errors.New("synthetic-scrub-cause")
+
+var scrubCases = []scrubCase{
+	{
+		name: "nil file removes existing file and keeps cause",
+		scratch: func(t *testing.T) (*os.File, string, error) {
+			return nil, scratchFile(t), errScrubCause
+		},
+		verify: func(t *testing.T, wantCause error, path string, got error) {
+			if !errors.Is(got, wantCause) {
+				t.Fatalf("errors.Is(%v, cause) = false, want true", got)
+			}
+			if strings.Contains(got.Error(), "close "+path+": ") {
+				t.Fatalf("unexpected close error for %s: %v", path, got)
+			}
+			assertAbsent(t, path)
+		},
+	},
+	{
+		name: "open file closes and file is removed",
+		scratch: func(t *testing.T) (*os.File, string, error) {
+			path := scratchFile(t)
+			f, err := os.OpenFile(path, os.O_WRONLY, 0o600)
+			if err != nil {
+				t.Fatalf("OpenFile(%s): %v", path, err)
+			}
+			return f, path, errScrubCause
+		},
+		verify: func(t *testing.T, wantCause error, path string, got error) {
+			if !errors.Is(got, wantCause) {
+				t.Fatalf("errors.Is(%v, cause) = false, want true", got)
+			}
+			if strings.Contains(got.Error(), "close "+path+": ") {
+				t.Fatalf("unexpected close error for %s: %v", path, got)
+			}
+			assertAbsent(t, path)
+		},
+	},
+	{
+		name: "already closed file reports close error",
+		scratch: func(t *testing.T) (*os.File, string, error) {
+			path := scratchFile(t)
+			f, err := os.OpenFile(path, os.O_WRONLY, 0o600)
+			if err != nil {
+				t.Fatalf("OpenFile(%s): %v", path, err)
+			}
+			if cerr := f.Close(); cerr != nil {
+				t.Fatalf("first Close(%s): %v", path, cerr)
+			}
+			return f, path, errScrubCause
+		},
+		verify: func(t *testing.T, wantCause error, path string, got error) {
+			assertContains(t, got, "close "+path+": ")
+			if !errors.Is(got, wantCause) {
+				t.Fatalf("errors.Is(%v, cause) = false, want true", got)
+			}
+			assertAbsent(t, path)
+		},
+	},
+	{
+		name: "missing file adds no wrapper to cause",
+		scratch: func(t *testing.T) (*os.File, string, error) {
+			return nil, filepath.Join(t.TempDir(), "absent.md"), errScrubCause
+		},
+		verify: func(t *testing.T, wantCause error, path string, got error) {
+			if !errors.Is(got, wantCause) {
+				t.Fatalf("errors.Is(%v, cause) = false, want true", got)
+			}
+			if got.Error() != wantCause.Error() {
+				t.Fatalf("got %q, want cause text %q", got.Error(), wantCause.Error())
+			}
+		},
+	},
+	{
+		name: "non-empty directory reports remove error",
+		scratch: func(t *testing.T) (*os.File, string, error) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "keep.md"), []byte("keep"), 0o600); err != nil {
+				t.Fatalf("WriteFile in %s: %v", dir, err)
+			}
+			return nil, dir, errScrubCause
+		},
+		verify: func(t *testing.T, wantCause error, path string, got error) {
+			assertContains(t, got, "remove "+path+": ")
+			if !errors.Is(got, wantCause) {
+				t.Fatalf("errors.Is(%v, cause) = false, want true", got)
+			}
+			if strings.Contains(got.Error(), "close "+path+": ") {
+				t.Fatalf("unexpected close error for %s: %v", path, got)
+			}
+		},
+	},
+	{
+		name: "closed file and non-empty directory report both errors",
+		scratch: func(t *testing.T) (*os.File, string, error) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "keep.md")
+			if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
+				t.Fatalf("WriteFile(%s): %v", path, err)
+			}
+			f, err := os.OpenFile(path, os.O_WRONLY, 0o600)
+			if err != nil {
+				t.Fatalf("OpenFile(%s): %v", path, err)
+			}
+			if cerr := f.Close(); cerr != nil {
+				t.Fatalf("first Close(%s): %v", path, cerr)
+			}
+			return f, dir, errScrubCause
+		},
+		verify: func(t *testing.T, wantCause error, path string, got error) {
+			assertContains(t, got, "close "+path+": ")
+			assertContains(t, got, "remove "+path+": ")
+			if !errors.Is(got, wantCause) {
+				t.Fatalf("errors.Is(%v, cause) = false, want true", got)
+			}
+		},
+	},
+	{
+		name: "nil cause and missing file yield nil",
+		scratch: func(t *testing.T) (*os.File, string, error) {
+			return nil, filepath.Join(t.TempDir(), "absent.md"), nil
+		},
+		verify: func(t *testing.T, _ error, _ string, got error) {
+			if got != nil {
+				t.Fatalf("scrubFile(nil, nil, absent) = %v, want nil", got)
+			}
+		},
+	},
+}
+
 func TestScrubFile(t *testing.T) {
-	cause := errors.New("synthetic-scrub-cause")
-
-	cases := []scrubCase{
-		{
-			name: "nil file removes existing file and keeps cause",
-			scratch: func(t *testing.T) (*os.File, string, error) {
-				return nil, scratchFile(t), cause
-			},
-			verify: func(t *testing.T, wantCause error, path string, got error) {
-				if !errors.Is(got, wantCause) {
-					t.Fatalf("errors.Is(%v, cause) = false, want true", got)
-				}
-				if strings.Contains(got.Error(), "close "+path+": ") {
-					t.Fatalf("unexpected close error for %s: %v", path, got)
-				}
-				assertAbsent(t, path)
-			},
-		},
-		{
-			name: "open file closes and file is removed",
-			scratch: func(t *testing.T) (*os.File, string, error) {
-				path := scratchFile(t)
-				f, err := os.OpenFile(path, os.O_WRONLY, 0o600)
-				if err != nil {
-					t.Fatalf("OpenFile(%s): %v", path, err)
-				}
-				return f, path, cause
-			},
-			verify: func(t *testing.T, wantCause error, path string, got error) {
-				if !errors.Is(got, wantCause) {
-					t.Fatalf("errors.Is(%v, cause) = false, want true", got)
-				}
-				if strings.Contains(got.Error(), "close "+path+": ") {
-					t.Fatalf("unexpected close error for %s: %v", path, got)
-				}
-				assertAbsent(t, path)
-			},
-		},
-		{
-			name: "already closed file reports close error",
-			scratch: func(t *testing.T) (*os.File, string, error) {
-				path := scratchFile(t)
-				f, err := os.OpenFile(path, os.O_WRONLY, 0o600)
-				if err != nil {
-					t.Fatalf("OpenFile(%s): %v", path, err)
-				}
-				if cerr := f.Close(); cerr != nil {
-					t.Fatalf("first Close(%s): %v", path, cerr)
-				}
-				return f, path, cause
-			},
-			verify: func(t *testing.T, wantCause error, path string, got error) {
-				assertContains(t, got, "close "+path+": ")
-				if !errors.Is(got, wantCause) {
-					t.Fatalf("errors.Is(%v, cause) = false, want true", got)
-				}
-				assertAbsent(t, path)
-			},
-		},
-		{
-			name: "missing file adds no wrapper to cause",
-			scratch: func(t *testing.T) (*os.File, string, error) {
-				return nil, filepath.Join(t.TempDir(), "absent.md"), cause
-			},
-			verify: func(t *testing.T, wantCause error, path string, got error) {
-				if !errors.Is(got, wantCause) {
-					t.Fatalf("errors.Is(%v, cause) = false, want true", got)
-				}
-				if got.Error() != wantCause.Error() {
-					t.Fatalf("got %q, want cause text %q", got.Error(), wantCause.Error())
-				}
-			},
-		},
-		{
-			name: "non-empty directory reports remove error",
-			scratch: func(t *testing.T) (*os.File, string, error) {
-				dir := t.TempDir()
-				if err := os.WriteFile(filepath.Join(dir, "keep.md"), []byte("keep"), 0o600); err != nil {
-					t.Fatalf("WriteFile in %s: %v", dir, err)
-				}
-				return nil, dir, cause
-			},
-			verify: func(t *testing.T, wantCause error, path string, got error) {
-				assertContains(t, got, "remove "+path+": ")
-				if !errors.Is(got, wantCause) {
-					t.Fatalf("errors.Is(%v, cause) = false, want true", got)
-				}
-				if strings.Contains(got.Error(), "close "+path+": ") {
-					t.Fatalf("unexpected close error for %s: %v", path, got)
-				}
-			},
-		},
-		{
-			name: "closed file and non-empty directory report both errors",
-			scratch: func(t *testing.T) (*os.File, string, error) {
-				dir := t.TempDir()
-				path := filepath.Join(dir, "keep.md")
-				if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
-					t.Fatalf("WriteFile(%s): %v", path, err)
-				}
-				f, err := os.OpenFile(path, os.O_WRONLY, 0o600)
-				if err != nil {
-					t.Fatalf("OpenFile(%s): %v", path, err)
-				}
-				if cerr := f.Close(); cerr != nil {
-					t.Fatalf("first Close(%s): %v", path, cerr)
-				}
-				return f, dir, cause
-			},
-			verify: func(t *testing.T, wantCause error, path string, got error) {
-				assertContains(t, got, "close "+path+": ")
-				assertContains(t, got, "remove "+path+": ")
-				if !errors.Is(got, wantCause) {
-					t.Fatalf("errors.Is(%v, cause) = false, want true", got)
-				}
-			},
-		},
-		{
-			name: "nil cause and missing file yield nil",
-			scratch: func(t *testing.T) (*os.File, string, error) {
-				return nil, filepath.Join(t.TempDir(), "absent.md"), nil
-			},
-			verify: func(t *testing.T, _ error, _ string, got error) {
-				if got != nil {
-					t.Fatalf("scrubFile(nil, nil, absent) = %v, want nil", got)
-				}
-			},
-		},
-	}
-
-	for _, tc := range cases {
+	for _, tc := range scrubCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f, path, cause := tc.scratch(t)
 			tc.verify(t, cause, path, scrubFile(cause, f, path))
