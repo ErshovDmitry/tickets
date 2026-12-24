@@ -7,6 +7,7 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Added
 
+- `scripts/code-gates`: project-local copy of the code-gates quality gate, with the Go CRAP zero-division fix and a `--base` diff mode (T-0007).
 - 10k-ticket benchmarks in `internal/store/benchmark_10k_test.go` (`List`, `scan`, find/show, `Search` over main and all locations, `Duplicates` and parallel readers) plus a Benchmarks section in `docs/development.md` and `docs/ru/development.md` (T-0005).
 - `scripts/mutation-gate.sh`: diff-scoped mutation gate over production Go files changed between merge-base(`--base`) and `HEAD` — exit 0 PASS or explicit SKIP (no production Go changes), 1 surviving (`LIVED`) mutants, 2 bad arguments, 3 `NO-MUTANTS` (changed production code generated 0 mutants; not a pass), 4 environment or gremlins error (T-0005).
 - CI job `Mutation` in `.github/workflows/ci.yml` runs `scripts/mutation-gate.sh` on `pull_request` only with base `github.event.pull_request.base.sha` (T-0005).
