@@ -39,35 +39,18 @@ func parseListFlags(args []string, lang domain.Lang, stderr io.Writer) (listOpti
 	var o listOptions
 	var positional []string
 	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "-P":
-			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, domain.ErrFlagPRequiresValue(lang))
-				return o, false
-			}
-			i++
-			o.projectFilter = args[i]
-			if strings.TrimSpace(o.projectFilter) == "" {
-				fmt.Fprintln(stderr, domain.ErrFlagPRequiresNonEmpty(lang))
-				return o, false
-			}
-		case "--type":
+		arg := args[i]
+		switch arg {
+		case "-P", "--type", "--priority":
 			// Value-flag (T-0188): the next token is the value, always.
-			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, domain.ErrFlagRequiresValue(lang, "--type"))
+			value, ok := listFlagValue(args, i, arg, lang, stderr)
+			if !ok {
 				return o, false
 			}
 			i++
-			o.typeRaw = args[i]
-			o.typeSet = true
-		case "--priority":
-			if i+1 >= len(args) {
-				fmt.Fprintln(stderr, domain.ErrFlagRequiresValue(lang, "--priority"))
+			if !o.applyListValueFlag(arg, value, lang, stderr) {
 				return o, false
 			}
-			i++
-			o.priorityRaw = args[i]
-			o.prioritySet = true
 		case "--json":
 			if o.jsonMode {
 				fmt.Fprintln(stderr, domain.ErrRepeatedFlagJson(lang))
@@ -75,34 +58,87 @@ func parseListFlags(args []string, lang domain.Lang, stderr io.Writer) (listOpti
 			}
 			o.jsonMode = true
 		default:
-			if strings.HasPrefix(args[i], "-") {
+			if strings.HasPrefix(arg, "-") {
 				// Unknown flag (T-0040: deliberate deviation from the pre-Go behaviour)
-				fmt.Fprintln(stderr, domain.ErrUnknownFlagList(lang, args[i]))
+				fmt.Fprintln(stderr, domain.ErrUnknownFlagList(lang, arg))
 				return o, false
 			}
-			positional = append(positional, args[i])
+			positional = append(positional, arg)
 		}
 	}
+	if !o.applyListPositional(positional, lang, stderr) {
+		return o, false
+	}
+	if !o.applyListEnums(lang, stderr) {
+		return o, false
+	}
+	return o, true
+}
+
+// WHY: T-0006 — parseListFlags exceeded the function-size gate; the value
+// token of a value flag is resolved by its own step. ok=false means the
+// value is missing and the rejection is already printed.
+func listFlagValue(args []string, i int, flag string, lang domain.Lang, stderr io.Writer) (string, bool) {
+	if i+1 >= len(args) {
+		if flag == "-P" {
+			fmt.Fprintln(stderr, domain.ErrFlagPRequiresValue(lang))
+		} else {
+			fmt.Fprintln(stderr, domain.ErrFlagRequiresValue(lang, flag))
+		}
+		return "", false
+	}
+	return args[i+1], true
+}
+
+// WHY: T-0006 — recording one value flag is a step of its own, split out of
+// parseListFlags for the function-size gate; ok=false means the value was
+// rejected and the message is already printed.
+func (o *listOptions) applyListValueFlag(flag, value string, lang domain.Lang, stderr io.Writer) bool {
+	switch flag {
+	case "-P":
+		o.projectFilter = value
+		if strings.TrimSpace(o.projectFilter) == "" {
+			fmt.Fprintln(stderr, domain.ErrFlagPRequiresNonEmpty(lang))
+			return false
+		}
+	case "--type":
+		o.typeRaw = value
+		o.typeSet = true
+	case "--priority":
+		o.priorityRaw = value
+		o.prioritySet = true
+	}
+	return true
+}
+
+// WHY: T-0006 — the positional checks of parseListFlags, split out for the
+// function-size gate; ok=false means the rejection is already printed.
+func (o *listOptions) applyListPositional(positional []string, lang domain.Lang, stderr io.Writer) bool {
 	o.want = "active"
 	if len(positional) >= 1 && positional[0] != "" {
 		o.want = positional[0]
 	}
 	if len(positional) > 1 {
 		fmt.Fprintln(stderr, domain.ErrListOneArgMax(lang))
-		return o, false
+		return false
 	}
 	if !isListFilter(o.want) {
 		fmt.Fprintln(stderr, domain.ErrListFilterInvalid(lang))
-		return o, false
+		return false
 	}
-	// Enum validation runs AFTER the positional checks (T-0188): `list bogus
-	// --type BUGX` reports the bad status, not the bad type. An explicitly
-	// empty value is invalid, never a wildcard.
+	return true
+}
+
+// WHY: T-0006 — the enum validation of parseListFlags, split out for the
+// function-size gate. It runs AFTER the positional checks (T-0188): `list
+// bogus --type BUGX` reports the bad status, not the bad type. An explicitly
+// empty value is invalid, never a wildcard.
+func (o *listOptions) applyListEnums(lang domain.Lang, stderr io.Writer) bool {
 	if o.typeSet {
 		typ, ok := typeByName(o.typeRaw)
 		if !ok {
 			fmt.Fprintln(stderr, domain.ErrTypeInvalid(lang))
-			return o, false
+			return false
 		}
 		o.typeFilter = typ
 	}
@@ -110,11 +146,11 @@ func parseListFlags(args []string, lang domain.Lang, stderr io.Writer) (listOpti
 		prio, ok := priorityByName(o.priorityRaw)
 		if !ok {
 			fmt.Fprintln(stderr, domain.ErrPriorityInvalid(lang))
-			return o, false
+			return false
 		}
 		o.priorityFilter = prio
 	}
-	return o, true
+	return true
 }
 
 // match applies every active list filter to one ticket: the status filter is

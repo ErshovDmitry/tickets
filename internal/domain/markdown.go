@@ -3,7 +3,6 @@ package domain
 import (
 	"bytes"
 	"regexp"
-	"strings"
 	"time"
 )
 
@@ -83,149 +82,28 @@ type headFlags struct {
 // pending blank run at EOF becomes Unknown too, so trailing blank bytes
 // survive (blanks after the LAST journal entry included).
 func Parse(data []byte) (*Ticket, []byte, error) {
-	t := &Ticket{
-		RawTemplates: rawTemplates{
-			Headers: make(map[sectionName]string),
-			Meta:    make(map[string]metaSegments),
-			Bodies:  make(map[sectionName]rawBody),
-		},
-	}
-	var details, userComments, comments []string
-	// Raw sidecar capture (T-0245): the same lines with CR preserved.
-	var rawDetails, rawUserComments, rawComments, rawBrief []string
-	sec := secHead
-	// Structural-blank tracking for the head zone (C2-1); see headFlags.
-	var flags headFlags
-	seenJournal := false
-	// journalHeaderBlank marks the one strictly empty MD022 line accepted
-	// right after the FIRST journal header (see the doc comment). It is
-	// raised only on entering the journal section and cleared by the next
-	// line.
-	journalHeaderBlank := false
-
-	// Detect language first (LOCK D4).
-	t.Lang = detectLang(data)
-
-	// At most ONE leading blank line is trimmed alongside trailing ones:
-	// Render emits exactly one blank line after each section header
-	// (MD022), and without that trim the blank would be re-absorbed as
-	// content and accumulate one extra blank per parse/render round trip.
-	// Any FURTHER leading blank lines are content and stay verbatim
-	// (T-0035: the "## Comments" section is byte-verbatim).
-	finish := func() {
-		t.Details = strings.Join(trimTrailingEmpty(trimLeadingOneEmpty(details)), "\n")
-		if isStubLine(strings.TrimLeft(t.Details, "\n")) {
-			t.Details = "" // stub from any dict means empty Details
-		}
-		t.storeParsedBody(secNameDetails, rawDetails, t.Details)
-		t.UserComments = strings.Join(trimTrailingEmpty(trimLeadingOneEmpty(userComments)), "\n")
-		if isStubLine(strings.TrimLeft(t.UserComments, "\n")) {
-			// Placeholder means no user remarks. Known limitation (by
-			// design): user text byte-identical to the stub is treated
-			// the same.
-			t.UserComments = ""
-		}
-		t.storeParsedBody(secNameUserComments, rawUserComments, t.UserComments)
-		// The free-form "## Comments (Комментарии)" section has no stub: only
-		// ONE leading blank line is trimmed — the one Render prints after the
-		// header (MD022). Any further leading blank line is content and stays
-		// byte-verbatim (T-0035).
-		t.Comments = strings.Join(trimTrailingEmpty(trimLeadingOneEmpty(comments)), "\n")
-		t.storeParsedBody(secNameComments, rawComments, t.Comments)
-		// Head-strays: strictly-empty blanks INSIDE the stray series are
-		// verbatim content and stay (rule iii, T-0035); only a TRAILING
-		// run of strictly-empty blanks is trimmed (rule iv) — Render
-		// re-emits that separator after the strays itself, so keeping it
-		// would add a blank per round trip. Blanks could only lead the
-		// series here when the head already captured H1 + metadata with
-		// no dropped "# " line in between; every other leading blank was
-		// dropped as markup at parse time (rules i/ii, CFF-1), so no
-		// leading-blank trim is needed. An empty result stays nil so
-		// Render emits nothing.
-		t.HeadStray = trimTrailingEmpty(t.HeadStray)
-		if len(t.HeadStray) == 0 {
-			t.HeadStray = nil
-		}
-		t.Brief = trimTrailingEmpty(trimLeadingOneEmpty(t.Brief))
-		if len(t.Brief) == 0 {
-			t.Brief = nil
-		}
-		t.storeParsedBody(secNameSummary, rawBrief, strings.Join(t.Brief, "\n"))
-	}
-	blankRunStart := -1
+	p := newParseState(data)
 	for pos := 0; pos < len(data); {
 		start, end := lineBounds(data, pos)
 		pos = end
 		line := string(trimEOL(data[start:end]))
 		rawLine := string(bytes.TrimSuffix(data[start:end], []byte("\n")))
-		if sec == secJournal {
-			if journalHeaderBlank {
-				// Exactly one STRICTLY empty line after the first journal
-				// header is the MD022 blank Render prints: swallow it rather
-				// than start a pending blank run. A whitespace-only line is
-				// content and starts that run verbatim.
-				journalHeaderBlank = false
-				if line == "" {
-					continue
-				}
-			}
-			if strings.TrimSpace(line) == "" {
-				if blankRunStart < 0 {
-					blankRunStart = start
-				}
+		if p.sec == secJournal {
+			unknown, stop := p.journalLine(data, start, line)
+			if !stop {
 				continue
 			}
-			if name, _, _, ok := matchSectionHeader(line); ok {
-				blankRunStart = -1
-				if name == secNameJournal {
-					t.JournalDup = true
-					continue
-				}
-				t.RawTemplates.Headers[name] = line
-				sec = sectionFor(string(name))
-				continue
-			}
-			if !appendJournalLine(t, line) {
-				if blankRunStart >= 0 {
-					start = blankRunStart
-				}
-				// Unknown tail: stop early — but Details must still be
-				// finalized exactly as in the normal path, otherwise a
-				// manual journal tail renders an empty stub (round-trip
-				// regression fixed during integration).
-				t.Unknown = data[start:]
-				finish()
-				return t, t.Unknown, nil
-			}
-			blankRunStart = -1
-			continue
+			p.t.Unknown = unknown
+			p.finish()
+			return p.t, p.t.Unknown, nil
 		}
-		d0, u0, c0, b0 := len(details), len(userComments), len(comments), len(t.Brief)
-		sec = absorbLine(t, &details, &userComments, &comments, sec, line, &flags)
-		appendRaw(&rawDetails, len(details) != d0, rawLine)
-		appendRaw(&rawUserComments, len(userComments) != u0, rawLine)
-		appendRaw(&rawComments, len(comments) != c0, rawLine)
-		appendRaw(&rawBrief, len(t.Brief) != b0, rawLine)
-		if sec == secJournal {
-			// A Journal header reached from any non-journal section (head,
-			// brief, details, user comments, comments) is the first or a
-			// repeat journal: flag repeats so the store can warn, same as
-			// the in-journal adjacent-dup branch above (T-0070 F1).
-			if seenJournal {
-				// A repeated journal header (adjacent or not) never raises the
-				// blank-flag: the blank line after it is separators/content.
-				t.JournalDup = true
-			} else {
-				seenJournal = true
-				journalHeaderBlank = true
-			}
-		}
+		p.bodyLine(line, rawLine)
 	}
-	if blankRunStart >= 0 {
-		t.Unknown = data[blankRunStart:]
+	if p.blankRunOpen {
+		p.t.Unknown = data[p.blankRunStart:]
 	}
-	finish()
-	return t, t.Unknown, nil
+	p.finish()
+	return p.t, p.t.Unknown, nil
 }
 
 func lineBounds(data []byte, pos int) (start, end int) {
