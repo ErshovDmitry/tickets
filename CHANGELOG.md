@@ -28,6 +28,11 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Fixed
 
+- The `.tmp` sweep no longer deletes an active temporary file of another machine on a shared (network) store: `writeTmp` writes into `<dir>/.tmp/<host-tag>/`, the sweep applies the pid rules only inside this host's directory, and another host's leftovers — plus the legacy flat `.tmp` files of an untagged layout — are removed only when older than 7 days (T-0025).
+- The `.tmp` sweep and `writeTmp` reject a symlink seen at check time: a `<dir>/.tmp` root that exists but is not a real directory is never entered (the sweep reports `store.tmp.cleanup.failed` for that path and leaves the tree behind it untouched), a host directory under the root that is not a real directory is handled without a record (a symlinked entry in the root listing is skipped silently, a regular file in that position is swept by the 7-day age rule), and a symlinked entry inside a host directory is neither entered nor unlinked; the write validates both the root and the host directory and fails with `ErrTmpDirInvalid`; a symlink swapped in between that check and the read — for the root and for a host directory alike — is an accepted residual risk (`docs/security-accepted-risks.md` §(g)) (T-0025).
+- `writeTmp` re-creates the host directory and retries once when a concurrent sweep removed it between the `MkdirAll` and the `O_EXCL` open (T-0025).
+- A `.tmp` lying directly in `<dir>/.tmp/` (not in a host directory) is swept by the 7-day age rule instead of living forever (T-0025).
+- A hostname of `.` or `..` (both accepted by the kernel) no longer collapses the host directory: the tag falls back to `unknown`, so the temporary file stays in `<dir>/.tmp/unknown/` and the pid rules apply to it (T-0025).
 - `writeTmp` `.tmp` names are unique within a process even on coarse clocks (monotonic stamp instead of a raw `UnixNano`) (T-0028).
 - CI auto-retry no longer fails with "attempt cap reached" on a successful run with no capacity candidates (T-0037)
 

@@ -10,6 +10,7 @@ package store
 
 import (
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,6 +25,21 @@ import (
 // understood by every toolchain in the pipeline, so the helper keeps the
 // file portable.
 func strPtr(s string) *string { return &s }
+
+// removeTmpTree deletes every *.tmp below dir for real, at any depth: a tmp
+// leaked by an injected cleanup failure lives in <dir>/.tmp/<host-tag>/
+// (T-0025), so a flat glob of dir no longer reaches it.
+func removeTmpTree(dir string) {
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".tmp") {
+			_ = os.Remove(path)
+		}
+		return nil
+	})
+}
 
 // assertEditFailureLog fails unless rec holds exactly one
 // store.edit.failure record with number=1 and the given stage.
@@ -91,13 +107,7 @@ func TestEdit_RenameFails_TmpCleanupFails_BothCausesJoined(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		// The injected cleanup failure leaks the tmp; remove it for real.
-		matches, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
-		for _, m := range matches {
-			_ = os.Remove(m)
-		}
-	})
+	t.Cleanup(func() { removeTmpTree(dir) })
 
 	swapRename(t, func(string, string) error { return errors.New("synthetic-rename-boom") })
 	swapRemoveTmp(t, func(p string) error {
@@ -146,7 +156,8 @@ func TestEdit_TmpNameCollision_ErrCollisionOldIntact(t *testing.T) {
 	rec.reset()
 
 	prepTmpWrite("", domain.StatusOpen)(t, s, dir)
-	planted := filepath.Join(dir, ".T-0001-open."+itoa(os.Getpid())+"-7.md.tmp")
+	hostDir := filepath.Join(dir, tmpRootName, hostTmpTag())
+	planted := filepath.Join(hostDir, ".T-0001-open."+itoa(os.Getpid())+"-7.md.tmp")
 	t.Cleanup(func() { _ = os.Remove(planted) })
 
 	if _, err := s.Edit(1, EditOptions{Title: strPtr("New name")}, "alice"); !errors.Is(err, ErrCollision) {
@@ -160,7 +171,7 @@ func TestEdit_TmpNameCollision_ErrCollisionOldIntact(t *testing.T) {
 		t.Fatal("old file changed on tmp-name collision")
 	}
 	// Exactly the one planted tmp; writeTmp must not leave partial files.
-	tmp, gerr := filepath.Glob(filepath.Join(dir, "*.tmp"))
+	tmp, gerr := filepath.Glob(filepath.Join(hostDir, "*.tmp"))
 	if gerr != nil {
 		t.Fatal(gerr)
 	}

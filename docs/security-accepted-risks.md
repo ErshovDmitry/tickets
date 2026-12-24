@@ -106,6 +106,67 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
 - **Suppression:** none (not a zizmor finding)
 - **Links:** T-0011, T-0022, T-0023, review plan/plan_review/t-0011/t11-review.md
 
+## (f) Host-tag collision in `.tmp/<host-tag>/` (T-0025)
+
+- **Risk:** the host directory of a temporary file is named after the
+  normalised `os.Hostname()` (`internal/store/tmpfile.go`, `hostTmpTag`).
+  Two hosts that share a normalised hostname share one
+  `<dir>/.tmp/<tag>/` directory, so each applies its own pid rules to the
+  other's live temporary files: a pid that is dead on host A (and its
+  file) is removed while host B is still writing it, and B's next open
+  fails with ENOENT.
+- **Scenario:** clones or images built from one template carry the same
+  hostname (containers, VMs, golden images), hostnames that differ only in
+  characters the tag normalises to `_` collide (`HOST A` and `host_a`), and
+  two hosts whose hostname is unavailable both fall back to `unknown`. The
+  sweep is best-effort and runs on store open without the store flock, so
+  nothing serialises the two hosts against each other: the loser gets an
+  error and retries, but a losing write can be lost.
+- **Control:** accepted as an incremental, not a new class of risk: before
+  T-0025 every host shared the flat `<dir>/` temporary namespace and applied
+  the same pid rules to each other's files, so the collision surface is
+  narrower now, not wider. Making the tag unique would need a cross-platform
+  machine identity (machine-id is absent on Windows and macOS), and a
+  deliberately unstable tag would break the deterministic layout the sweep
+  and its tests depend on. Triggers for tightening: a report of a lost write
+  from a shared store, or a portable machine-identity source becoming
+  available.
+- **Suppression:** none (not a zizmor finding)
+- **Links:** T-0025, review plan/plan_review/t-0025/r1-code-review.md
+
+## (g) `.tmp` sweep: symlink swapped in after the check (T-0025)
+
+- **Risk:** the sweep has two windows of the same class, and a symlink
+  planted in either one is followed. (1) `sweepHostTmp`
+  (`internal/store/tmpclean.go`) validates `<dir>/.tmp` with `os.Lstat`
+  (`requireRealDir`) and then reads it with `os.ReadDir`, which follows a
+  symlink. (2) The entry types of the host directories come from that root
+  listing, while `sweepHostDir` reads each host directory in a separate call
+  with no second `Lstat`. The sweep then removes in the target tree the
+  `.T-NNNN-<status>.<pid>-<nanos>.md.tmp` names its rules select (pid rules
+  for the own-host directory, the 7-day age rule for a foreign one); through
+  window (1) it also removes a foreign host directory of the target tree that
+  ended up empty and the legacy flat `.T-*.md.tmp` names lying directly in
+  the target root. Ticket files (`T-*.md`) are never candidates: only names
+  carrying both the `.T-` prefix and the `.md.tmp` suffix are, so a foreign
+  `.tmp` of another shape is left alone.
+- **Scenario:** the sweep runs on store open (`sweepOrphanTmp` in
+  `newStoreWithOptions`), without the store flock, so nothing serialises the
+  check against the read. Planting the symlink needs write access to the
+  tickets directory — the same primitive the accepted T-0078 window in
+  `validArchiveDir` assumes, and whoever holds it can already corrupt
+  tickets.
+- **Control:** accepted as the same class as the write-side window recorded
+  at `ensureTmpDir` (`internal/store/tmpfile.go`): containment, not a
+  boundary against the directory's owner. Triggers for tightening: a store
+  shared with writers that are not trusted with the tickets directory, or a
+  sweep rewritten on `os.Root` (the precedent is
+  `internal/cli/cmd_stores_migrate_backup.go`), which would close the window
+  at the cost of replacing the swappable `readDir` seam the failure-path
+  tests depend on.
+- **Suppression:** none (not a zizmor finding)
+- **Links:** T-0025, T-0078, review plan/plan_review/t-0025/r2-code-review.md
+
 ## Audit log
 
 | Date | zizmor | Repo commit | Vendored bundle SHA-256 | Vendored root SHA-256 | Audit result | Next review |

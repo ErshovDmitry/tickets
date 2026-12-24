@@ -22,6 +22,12 @@ const (
 	// longer than a writeTmp body write (a 1 GiB comment syncs in seconds),
 	// so it only ever catches what a failed liveness check could not decide.
 	tmpOrphanAge = 30 * time.Minute
+
+	// tmpForeignAge is the age at which a .tmp this host cannot judge is
+	// removed: one in another host's directory, or a legacy flat one left by
+	// a binary that tagged nothing. A pid of another machine proves nothing
+	// locally, so only the age decides (T-0025).
+	tmpForeignAge = 7 * 24 * time.Hour
 )
 
 // timeNow is the clock the sweep decides by. WHY: the age rule is a boundary
@@ -54,7 +60,9 @@ func (s *Store) sweepOrphanTmp() {
 }
 
 // sweepTmpIn is the one-directory sweep: every .tmp of an orphaned writer is
-// removed, everything else is left untouched.
+// removed, everything else is left untouched. The host directories under
+// <dir>/.tmp are swept by the pid rules (own host) or by age alone (any
+// other host, and the legacy flat files of an untagged layout).
 func (s *Store) sweepTmpIn(dir string) {
 	entries, err := readDir(dir)
 	if err != nil {
@@ -62,28 +70,132 @@ func (s *Store) sweepTmpIn(dir string) {
 		// warning by the scan path; the sweep must not duplicate or mask it.
 		return
 	}
-	removed := 0
-	for _, de := range entries {
-		pid, ok := tmpCreatorPID(de.Name())
-		if !ok || !s.tmpOrphaned(de, pid) {
-			continue
-		}
-		path := filepath.Join(dir, de.Name())
-		rerr := os.Remove(path)
-		if errors.Is(rerr, fs.ErrNotExist) {
-			// WHY: a concurrent sweep or the writer's own scrubFile won the
-			// race; the artefact is gone, which is the whole goal.
-			continue
-		}
-		if rerr != nil {
-			s.Logger().Warn(tmpCleanupFailedEvent, "path", path, "error", rerr.Error())
-			continue
-		}
-		removed++
-	}
+	removed := s.sweepLegacyTmp(dir, entries)
+	removed += s.sweepHostTmp(filepath.Join(dir, tmpRootName))
 	if removed > 0 {
 		s.Logger().Warn(tmpCleanupEvent, "path", dir, "removed", removed)
 	}
+}
+
+// sweepLegacyTmp sweeps the pre-T-0025 flat layout: a .tmp lying directly in
+// dir was written by a binary that tagged no host, so its pid may belong to
+// another machine and only the age decides.
+func (s *Store) sweepLegacyTmp(dir string, entries []os.DirEntry) int {
+	removed := 0
+	for _, de := range entries {
+		if _, ok := tmpCreatorPID(de.Name()); !ok || !tmpAgedOut(de) {
+			continue
+		}
+		if s.removeTmpFile(filepath.Join(dir, de.Name())) {
+			removed++
+		}
+	}
+	return removed
+}
+
+// sweepHostTmp sweeps every host directory under the .tmp root and drops the
+// foreign ones that ended up empty. The root itself is left in place: it is
+// the layout, not an artefact. A root that is not a real directory (a symlink
+// or a regular file) is rejected by requireRealDir.
+//
+// Accepted residual: two windows of the same class. requireRealDir Lstats the
+// root and readDir reads it in a separate call, and the host directory types
+// come from that root listing while sweepHostDir reads each host directory in
+// its own call without a second Lstat; a symlink planted in either window is
+// followed, and the sweep then removes in the target tree the matching .T-*
+// names and — through the root window — the flat .T-* names lying directly
+// in the target root and a foreign host directory left empty. Ticket files
+// are never candidates. Planting it needs write access to the tickets
+// directory — the same primitive the accepted T-0078 window assumes — and the
+// sweep runs on store open without the store flock. Recorded in
+// docs/security-accepted-risks.md §(g) (T-0025).
+func (s *Store) sweepHostTmp(root string) int {
+	if err := requireRealDir(root); err != nil {
+		// WHY: no scan path reports the .tmp root, so the sweep is the only
+		// place that can; it warns and never enters the path.
+		s.Logger().Warn(tmpCleanupFailedEvent, "path", root, "error", err.Error())
+		return 0
+	}
+	entries, err := readDir(root)
+	if err != nil {
+		return 0
+	}
+	own := hostTmpTag()
+	removed := 0
+	for _, de := range entries {
+		path := filepath.Join(root, de.Name())
+		if de.Type()&fs.ModeSymlink != 0 {
+			// WHY: a symlink entry is neither descended into nor removed — the
+			// sweep only ever touches what writeTmp created.
+			continue
+		}
+		if !de.IsDir() {
+			// WHY: a file lying directly in .tmp/ carries no host tag, so its
+			// pid proves nothing and only the age decides, exactly like a
+			// legacy flat file in <dir>.
+			if _, ok := tmpCreatorPID(de.Name()); ok && tmpAgedOut(de) && s.removeTmpFile(path) {
+				removed++
+			}
+			continue
+		}
+		removed += s.sweepHostDir(path, de.Name() == own)
+		if de.Name() != own {
+			// WHY: os.Remove refuses a non-empty directory, so a foreign host
+			// still writing keeps its directory and only a truly empty one goes.
+			_ = os.Remove(path)
+		}
+	}
+	return removed
+}
+
+// sweepHostDir sweeps one host directory: this host's leftovers by the pid
+// rules, another host's by age alone — a foreign pid cannot be probed here.
+func (s *Store) sweepHostDir(dir string, own bool) int {
+	entries, err := readDir(dir)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, de := range entries {
+		pid, ok := tmpCreatorPID(de.Name())
+		if !ok || de.Type()&fs.ModeSymlink != 0 {
+			// WHY: a symlinked entry is not a writeTmp artefact; unlinking a
+			// foreign link is not the sweep's job.
+			continue
+		}
+		if own && !s.tmpOrphaned(de, pid) {
+			continue
+		}
+		if !own && !tmpAgedOut(de) {
+			continue
+		}
+		if s.removeTmpFile(filepath.Join(dir, de.Name())) {
+			removed++
+		}
+	}
+	return removed
+}
+
+// removeTmpFile unlinks one .tmp and reports whether it removed something. A
+// vanished file is not a removal and not an error: a concurrent sweep or the
+// writer's own scrubFile won the race, which is the whole goal.
+func (s *Store) removeTmpFile(path string) bool {
+	rerr := os.Remove(path)
+	if errors.Is(rerr, fs.ErrNotExist) {
+		return false
+	}
+	if rerr != nil {
+		s.Logger().Warn(tmpCleanupFailedEvent, "path", path, "error", rerr.Error())
+		return false
+	}
+	return true
+}
+
+// tmpAgedOut reports whether de is older than tmpForeignAge on the sweep
+// clock — the only evidence a sweep has for a .tmp it cannot probe.
+func tmpAgedOut(de fs.DirEntry) bool {
+	info, err := de.Info()
+	return err == nil && timeNow().Sub(info.ModTime()) > tmpForeignAge
 }
 
 // tmpOrphaned reports whether the .tmp entry a pid wrote may be removed: its

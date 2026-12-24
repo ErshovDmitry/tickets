@@ -41,15 +41,16 @@ func runAndReap(cmd *exec.Cmd) error {
 	return cmd.Wait()
 }
 
-// plantOrphanTmp plants a .tmp owned by a reaped pid and backdates it past
-// the age fallback, so the case holds on every platform.
+// plantOrphanTmp plants a legacy flat .tmp owned by a reaped pid and backdates
+// it past the age at which a .tmp this host cannot attribute is swept
+// (tmpForeignAge, 7 days; T-0025), so the case holds on every platform.
 func plantOrphanTmp(t *testing.T, dir string, pid int) string {
 	t.Helper()
 	path := filepath.Join(dir, ".T-0002-wip."+strconv.Itoa(pid)+"-1.md.tmp")
 	if err := os.WriteFile(path, []byte("partial body"), 0o600); err != nil {
 		t.Fatalf("plant %s: %v", path, err)
 	}
-	old := time.Now().Add(-24 * time.Hour)
+	old := time.Now().Add(-8 * 24 * time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatalf("chtimes %s: %v", path, err)
 	}

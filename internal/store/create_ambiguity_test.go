@@ -201,12 +201,16 @@ func TestCreate_VerifyScanErrorScrubsCreatedFile(t *testing.T) {
 	if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), "store: verify number 1") {
 		t.Errorf("error = %v, want the wrapped scan cause", err)
 	}
+	assertNoTmpFiles(t, dir)
 	entries, derr := os.ReadDir(dir)
 	if derr != nil {
 		t.Fatalf("read %s: %v", dir, derr)
 	}
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".md") || strings.HasSuffix(e.Name(), ".tmp") {
+		if e.IsDir() {
+			continue
+		}
+		if strings.HasSuffix(e.Name(), ".md") {
 			t.Errorf("verification failure must leave no ticket behind: %s", e.Name())
 		}
 	}

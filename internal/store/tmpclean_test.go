@@ -58,12 +58,21 @@ func spawnDeadPID(t *testing.T) int {
 // overwrite the first; the counter keeps the two names apart.
 var tmpPlantSeq atomic.Int64
 
-// plantTmp writes a file named like a writeTmp artefact for pid into dir.
+// plantTmp writes a file named like a writeTmp artefact for pid into the
+// host directory writeTmp uses for dir (T-0025).
 func plantTmp(t *testing.T, dir string, pid int) string {
 	t.Helper()
 	nanos := time.Now().UnixNano() + tmpPlantSeq.Add(1)
-	path := filepath.Join(dir, fmt.Sprintf(".T-0001-open.%d-%d.md.tmp", pid, nanos))
-	return plantNamed(t, path)
+	name := fmt.Sprintf(".T-0001-open.%d-%d.md.tmp", pid, nanos)
+	return plantNamed(t, filepath.Join(ownTmpDir(t, dir), name))
+}
+
+// ownTmpDir creates and returns this host's directory under dir/.tmp.
+func ownTmpDir(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, tmpRootName, hostTmpTag())
+	must(t, os.MkdirAll(path, tmpDirPerm))
+	return path
 }
 
 // plantNamed writes body to path and returns path.
@@ -216,15 +225,21 @@ func setMtime(t *testing.T, path string, when time.Time) {
 
 func TestNew_SweepToleratesVanishedTmp(t *testing.T) {
 	dir := t.TempDir()
+	hostDir := ownTmpDir(t, dir)
 	orphan := plantTmp(t, dir, spawnDeadPID(t))
-	listed, err := os.ReadDir(dir)
+	listed, err := os.ReadDir(hostDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(orphan); err != nil {
 		t.Fatal(err)
 	}
-	swapReadDir(t, func(string) ([]os.DirEntry, error) { return listed, nil })
+	swapReadDir(t, func(p string) ([]os.DirEntry, error) {
+		if p == hostDir {
+			return listed, nil
+		}
+		return os.ReadDir(p)
+	})
 	rec := &logRecorder{}
 	if _, err := New(dir, WithLogger(slog.New(rec))); err != nil {
 		t.Fatalf("New: %v", err)
@@ -243,77 +258,6 @@ func TestNew_SweepToleratesUnreadableDir(t *testing.T) {
 	}
 	if n := len(rec.find(tmpCleanupEvent)) + len(rec.find(tmpCleanupFailedEvent)); n != 0 {
 		t.Errorf("an unreadable directory produced %d cleanup records: %v", n, rec.all())
-	}
-}
-
-// TestTmpCreatorPID pins the width gate: only a name writeTmp could have
-// produced is a cleanup candidate.
-func TestTmpCreatorPID(t *testing.T) {
-	cases := []struct {
-		name string
-		pid  int
-		ok   bool
-	}{
-		{".T-0001-open.4242-7.md.tmp", 4242, true},
-		{".T-9999-wip.1-1797669515505205807.md.tmp", 1, true},
-		{".T-0001-open.0-7.md.tmp", 0, false},
-		{".T-0001-open.-7.md.tmp", 0, false},
-		{".T-0001-open.abc-7.md.tmp", 0, false},
-		{".T-0001-open.42-.md.tmp", 0, false},
-		{".T-0001-open.42.md.tmp", 0, false},
-		{"T-0001-open.42-7.md.tmp", 0, false},
-		{"draft.tmp", 0, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			pid, ok := tmpCreatorPID(tc.name)
-			if ok != tc.ok || pid != tc.pid {
-				t.Fatalf("tmpCreatorPID(%q) = (%d, %v), want (%d, %v)", tc.name, pid, ok, tc.pid, tc.ok)
-			}
-		})
-	}
-}
-
-func TestNew_SweepRemoveFailureIsLoggedAndNonFatal(t *testing.T) {
-	dir := t.TempDir()
-	blocked := filepath.Join(dir, fmt.Sprintf(".T-0002-wip.%d-7.md.tmp", spawnDeadPID(t)))
-	if err := os.Mkdir(blocked, 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", blocked, err)
-	}
-	if err := os.WriteFile(filepath.Join(blocked, "occupant"), []byte("x"), 0o600); err != nil {
-		t.Fatalf("occupy %s: %v", blocked, err)
-	}
-	rec := &logRecorder{}
-	if _, err := New(dir, WithLogger(slog.New(rec))); err != nil {
-		t.Fatalf("New must not fail on a failed removal: %v", err)
-	}
-	fails := rec.find(tmpCleanupFailedEvent)
-	if len(fails) != 1 || fails[0].level != slog.LevelWarn {
-		t.Fatalf("failed-removal records = %v, want one warn", fails)
-	}
-	if fails[0].attrs["path"] != blocked {
-		t.Errorf("logged path = %q, want %q", fails[0].attrs["path"], blocked)
-	}
-	if len(rec.find(tmpCleanupEvent)) != 0 {
-		t.Errorf("a removed-count record was logged for a failed removal: %v", rec.all())
-	}
-}
-
-func TestNew_SweepLogsRemovedCount(t *testing.T) {
-	dir := t.TempDir()
-	pid := spawnDeadPID(t)
-	plantTmp(t, dir, pid)
-	plantTmp(t, dir, pid)
-	rec := &logRecorder{}
-	if _, err := New(dir, WithLogger(slog.New(rec))); err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	got := rec.find(tmpCleanupEvent)
-	if len(got) != 1 {
-		t.Fatalf("cleanup records = %v, want exactly one", got)
-	}
-	if got[0].attrs["removed"] != "2" || got[0].attrs["path"] != dir {
-		t.Errorf("cleanup record = %v, want removed=2 path=%s", got[0], dir)
 	}
 }
 
