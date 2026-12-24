@@ -100,6 +100,12 @@ go test -run=^$ -fuzz=FuzzParseVersion -fuzztime=60s ./internal/releasecheck
 
 И `scripts/mutation-gate.sh`, и `scripts/mutation.sh` пинят gremlins на `v0.10.1`. Почему v0.10.1: у gremlins v0.6.0 `--diff` пути файлов в диффе repo-relative (`internal/paths/x.go`), а позиции токенов матчатся package-relative (`x.go`), поэтому мутанты в подпакетах молча пропускаются; в v0.10.1 матчинг исправлен. Самому gremlins v0.10.1 для сборки и запуска нужен Go >= 1.27, тогда как в `go.mod` пока Go 1.26 — собирайте gremlins тулчейном Go 1.27. Про обычный раннер без диффа и поля отчёта см. [mutation-testing.md](mutation-testing.md).
 
+## CRAP-джоба (advisory)
+
+`scripts/crap.sh` ранжирует прод-функции Go по CRAP = CC^2 * (1 - cov/100)^3 + CC: сложность из gocyclo v0.6.0, покрытие из `go test ./... -coverprofile`; в репозиторий скрипт ничего не пишет. Без `--threshold` он печатает отчёт и выходит с кодом 0. С `--threshold N` (целое >= 0; любое другое значение — код 2) он печатает блок `threshold: CRAP > N — M function(s) exceed` и выходит с кодом 1, как только хотя бы одна измеренная функция строго выше N, иначе — `threshold: CRAP > N — none exceed` и код 0.
+
+В CI джоба `CRAP (advisory)` (`.github/workflows/ci.yml`) запускается только на `pull_request` (`if: github.event_name == 'pull_request'`) и выполняет `./scripts/crap.sh -n 800 --threshold 30` — полный ранкинг с порогом `> 30`. Джоба advisory: она не в required-checks, поэтому красный статус не блокирует merge, а `main` не гейтится (T-0036). Красную джобу разбирайте как обычную находку: покройте функцию тестами, упростите её или заведите тикет — порог в workflow ради зелёного чека не снижайте.
+
 ## Бенчмарки
 
 Бенчмарки стора делятся на два уровня:
