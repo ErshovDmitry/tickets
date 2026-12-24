@@ -99,7 +99,7 @@ func Parse(data []byte) (*Ticket, []byte, error) {
 		}
 		p.bodyLine(line, rawLine)
 	}
-	if p.blankRunStart >= 0 {
+	if p.blankRunOpen {
 		p.t.Unknown = data[p.blankRunStart:]
 	}
 	p.finish()

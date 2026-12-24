@@ -66,9 +66,10 @@ func dictFromJSON(dj dictJSON, headers [5]string) *dict {
 	return d
 }
 
-// WHY: T-0006 — the projection stays an explicit field copy in every
-// part, so a dropped line is a compile error, never a silent empty message;
-// the split only keeps each function inside the function-size gate.
+// WHY: T-0006 — the projection is an explicit field copy split across
+// helpers to keep each function inside the function-size gate;
+// TestDictFromJSONCoversEveryDictField pins that every dict field is
+// copied by name from its dictJSON counterpart.
 func applyDictCommandMessages(d *dict, dj dictJSON) {
 	d.warnAmbiguousNumber = dj.WarnAmbiguousNumber
 	d.warnAmbiguousNumberSkipped = dj.WarnAmbiguousNumberSkipped

@@ -17,7 +17,11 @@ type parseState struct {
 	flags              headFlags
 	seenJournal        bool
 	journalHeaderBlank bool
-	blankRunStart      int
+	// WHY: T-0006 — a pending blank run is an explicit flag, not a sentinel
+	// offset: a sentinel makes every "is a run pending" comparison a boundary
+	// on an offset no journal line can ever produce, which no test can kill.
+	blankRunOpen  bool
+	blankRunStart int
 }
 
 // WHY: T-0006 — the state constructor keeps Parse a loop; the language is
@@ -31,7 +35,7 @@ func newParseState(data []byte) *parseState {
 		},
 	}
 	t.Lang = detectLang(data)
-	return &parseState{t: t, sec: secHead, blankRunStart: -1}
+	return &parseState{t: t, sec: secHead}
 }
 
 // WHY: T-0006 — Parse exceeded the function-size gate; the in-journal line
@@ -52,13 +56,14 @@ func (p *parseState) journalLine(data []byte, start int, line string) ([]byte, b
 		}
 	}
 	if strings.TrimSpace(line) == "" {
-		if p.blankRunStart < 0 {
+		if !p.blankRunOpen {
+			p.blankRunOpen = true
 			p.blankRunStart = start
 		}
 		return nil, false
 	}
 	if name, _, _, ok := matchSectionHeader(line); ok {
-		p.blankRunStart = -1
+		p.blankRunOpen = false
 		if name == secNameJournal {
 			p.t.JournalDup = true
 			return nil, false
@@ -68,12 +73,12 @@ func (p *parseState) journalLine(data []byte, start int, line string) ([]byte, b
 		return nil, false
 	}
 	if !appendJournalLine(p.t, line) {
-		if p.blankRunStart >= 0 {
+		if p.blankRunOpen {
 			start = p.blankRunStart
 		}
 		return data[start:], true
 	}
-	p.blankRunStart = -1
+	p.blankRunOpen = false
 	return nil, false
 }
 
