@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 GATE = Path(__file__).resolve().parents[1] / "code-gates"
@@ -66,6 +67,26 @@ class CrapGoTest(unittest.TestCase):
             row = code_gates.gate_crap_go(root, [source])
         self.assertEqual(row.gate, "CRAP[go]")
         self.assertNotEqual(row.status, code_gates.FAIL, row.detail)
+
+
+class CommentsGateTest(unittest.TestCase):
+    def test_comments_gate_disabled_returns_skip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "a.py"
+            path.write_text("# простой комментарий\nX = 1\n", encoding="utf-8")
+            row = code_gates.gate_comments(root, [path])
+        self.assertEqual(row.status, code_gates.SKIP, row.detail)
+        self.assertEqual(row.gate, "комментарии")
+
+    def test_comments_gate_enabled_flags_bare_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "a.py"
+            path.write_text("# простой комментарий\nX = 1\n", encoding="utf-8")
+            with unittest.mock.patch.object(code_gates, "COMMENTS_GATE", True):
+                row = code_gates.gate_comments(root, [path])
+        self.assertEqual(row.status, code_gates.FAIL, row.detail)
 
 
 class ChangedFilesTest(unittest.TestCase):
