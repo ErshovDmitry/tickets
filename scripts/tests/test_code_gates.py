@@ -88,6 +88,24 @@ class CommentsGateTest(unittest.TestCase):
                 row = code_gates.gate_comments(root, [path])
         self.assertEqual(row.status, code_gates.FAIL, row.detail)
 
+    def test_comments_gate_enabled_passes_file_without_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "a.py"
+            path.write_text("VALUE = 1\n", encoding="utf-8")
+            with unittest.mock.patch.object(code_gates, "COMMENTS_GATE", True):
+                row = code_gates.gate_comments(root, [path])
+        self.assertEqual(row.status, code_gates.OK, row.detail)
+
+    def test_comments_gate_enabled_passes_why_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "a.py"
+            path.write_text("# WHY: потому что так надо\nX = 1\n", encoding="utf-8")
+            with unittest.mock.patch.object(code_gates, "COMMENTS_GATE", True):
+                row = code_gates.gate_comments(root, [path])
+        self.assertEqual(row.status, code_gates.OK, row.detail)
+
 
 class ChangedFilesTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("git"), "нужен git")
