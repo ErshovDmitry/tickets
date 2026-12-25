@@ -11,7 +11,7 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Fixed
 
-## [2.4.0] - 2026-12-24
+## [2.4.0] - 2026-12-25
 
 ### Added
 
