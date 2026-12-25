@@ -7,6 +7,14 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [2.4.0] - 2026-12-24
+
+### Added
+
 - CRAP advisory CI job (PR-only) and scripts/crap.sh --threshold (T-0036).
 - `scripts/tests/`: unit tests for the `code_gates` package (CLI parsing and report, `core`, static gates, CRAP gates, lint/test/mutation gates) plus `gate_loader.py`, which imports the package through `importlib` without touching `sys.path`; package coverage 100 % of statements, CRAP of every function below 30 (T-0038).
 - `setup.cfg`: `[mutmut]` configuration for the `scripts/code_gates` package (`source_paths`, `also_copy`, test selection) with `mutants/` gitignored; the last full `mutmut run` over the package gave 3425 mutants — 3391 killed, 34 surviving equivalent mutants justified in `docs/development.md` and `docs/ru/development.md`, 0 timeouts, 0 without tests (T-0038).
