@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"ticket/internal/cli"
+	"ticket/internal/index"
 )
 
 // skipRootOrWindows skips chmod-dependent tests where they cannot hold.
@@ -44,6 +45,9 @@ func makeReadOnlyTicketsDir(t *testing.T) map[string]string {
 	if err := os.Remove(filepath.Join(dir, ".lock")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(dir, index.IndexName)); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +73,9 @@ func TestRun_ListOnReadOnlyDir(t *testing.T) {
 	dir := env["TICKETS_DIR"]
 	if _, err := os.Lstat(filepath.Join(dir, ".lock")); !os.IsNotExist(err) {
 		t.Errorf("list must not create .lock; Lstat err=%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, index.IndexName)); !os.IsNotExist(err) {
+		t.Errorf("list must not create index; Lstat err=%v", err)
 	}
 }
 
