@@ -84,24 +84,20 @@ func TestIndex_DumpJSON(t *testing.T) {
 	rewriteTicket(t, p2, func(string) string {
 		return "# T-0002 · BUG: Dump beta\n\n- Status: open\n- Priority: normal\n- Created: 2026-01-01 10:00 · by: tester\n- Project: p\n\n## Summary\n\n## Details\n\n## User comments\n\n## Comments\n\n## Journal\n"
 	})
-	if _, _, rc := runDeleteCLI(t, dir, "en", "index", "rebuild"); rc != 0 {
-		t.Fatalf("rebuild code %d", rc)
-	}
-	so, se, code := runDeleteCLI(t, dir, "en", "index", "dump")
+	_, _, rc := runDeleteCLI(t, dir, "en", "index", "rebuild")
+	idxCheck(t, rc == 0, "rebuild code %d", rc)
 	wantPlain := "T-0001  open     main     BUG: Dump alpha\n    ↳ title,summary,details,user-comments,comments,journal: Dump alpha\nT-0002  open     main     BUG: Dump beta\n    ↳ title,summary,details,user-comments,comments,journal:\n"
-	idxCheck(t, code == 0 && se == "" && so == wantPlain, "plain dump = %d stdout=%q stderr=%q", code, so, se)
+	indexDumpPlain(t, dir, wantPlain, "")
 	snap := loadSnap(t, dir)
 	want, err := json.Marshal(index.Dump(snap))
 	idxCheck(t, err == nil, "marshal: %v", err)
-	so, se, code = runDeleteCLI(t, dir, "en", "index", "dump", "--json")
+	so, se, code := runDeleteCLI(t, dir, "en", "index", "dump", "--json")
 	idxCheck(t, code == 0 && se == "" && so == string(want)+"\n", "dump = %d stdout=%q stderr=%q want=%q", code, so, se, string(want)+"\n")
 	idxCheck(t, strings.Contains(so, `"number":"T-0001"`) && strings.Contains(so, `"where":"main"`) && strings.Contains(so, `"sections":[`) && strings.Contains(so, `"snippet":`), "json fields missing: %q", so)
-
 	idx := filepath.Join(dir, index.IndexName)
 	idxCheck(t, os.Remove(idx) == nil, "remove index")
 	msg := indexMessagesFor("en")
-	so, se, code = runDeleteCLI(t, dir, "en", "index", "dump")
-	idxCheck(t, code == 0 && so == "" && se == msg.dumpUnavailable+"\n", "plain missing = %d stdout=%q stderr=%q", code, so, se)
+	indexDumpPlain(t, dir, "", msg.dumpUnavailable+"\n")
 	so, se, code = runDeleteCLI(t, dir, "en", "index", "dump", "--json")
 	idxCheck(t, code == 0 && so == "[]\n" && se == msg.dumpUnavailable+"\n", "missing = %d stdout=%q stderr=%q", code, so, se)
 	_, statErr := os.Stat(idx)
@@ -114,6 +110,12 @@ func TestIndex_DumpJSON(t *testing.T) {
 	var stderr strings.Builder
 	code = Run([]string{"index", "dump", "--json"}, map[string]string{"TICKETS_DIR": dir, "TICKET_LANG": "en", "USER": "tester"}, indexFailWriter{}, &stderr)
 	idxCheck(t, code == 1 && strings.Contains(stderr.String(), "ticket: JSON encode error: write boom"), "writer failure = %d stderr=%q", code, stderr.String())
+}
+
+func indexDumpPlain(t *testing.T, dir, want, wantErr string) {
+	t.Helper()
+	so, se, code := runDeleteCLI(t, dir, "en", "index", "dump")
+	idxCheck(t, code == 0 && se == wantErr && so == want, "plain dump = %d stdout=%q stderr=%q", code, so, se)
 }
 
 func TestIndex_RebuildWriteFailure(t *testing.T) {
