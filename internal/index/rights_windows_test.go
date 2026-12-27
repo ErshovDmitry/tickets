@@ -15,6 +15,7 @@ import (
 const testFullMask = windows.STANDARD_RIGHTS_REQUIRED | windows.SYNCHRONIZE | 0x1FF
 
 func verify(t *testing.T, ok bool, v any) {
+	t.Helper()
 	if !ok {
 		t.Fatal(v)
 	}
@@ -81,14 +82,13 @@ func TestRightsWindows_RestrictedDeleted(t *testing.T) {
 	dir := t.TempDir()
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	verify(t, err == nil, "token lookup failed")
-	sid := u.User.Sid.String()
 	deleted := filepath.Join(dir, "deleted")
 	verify(t, os.Mkdir(deleted, 0o755) == nil, "mkdir deleted failed")
-	out, err := exec.Command("icacls", deleted, "/inheritance:d", "/grant", "*"+sid+":(OI)(CI)(RX)").CombinedOutput()
-	if err != nil {
-		t.Skipf("cannot set restricted DACL without admin: %v: %s", err, out)
-	}
 	verify(t, os.WriteFile(filepath.Join(deleted, "T-0002-deleted.md"), []byte("x"), 0o600) == nil, "write source failed")
+	out, err := exec.Command("icacls", deleted, "/inheritance:r", "/grant:r", "*"+u.User.Sid.String()+":(OI)(CI)(RX)", "/T").CombinedOutput()
+	if err != nil {
+		t.Skipf("cannot set restricted DACL on deleted/: %v: %s", err, out)
+	}
 	sa, err := indexTempSecurity(dir, []Source{{Name: "T-0002-deleted.md", Path: filepath.Join(deleted, "T-0002-deleted.md")}})
 	verify(t, err == nil, err)
 	wantOneACE(t, sa)
