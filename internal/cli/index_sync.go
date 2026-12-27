@@ -27,6 +27,13 @@ func syncIndexForCommand(st *store.Store, allowWrite bool, lang domain.Lang, std
 	return res
 }
 
+func postSyncIndex(cmd string, args []string, code int, nf normalizeFlags, st *store.Store, lang domain.Lang, stderr io.Writer) {
+	if cmd == "index" || !shouldSyncAfter(cmd, args, code) {
+		return
+	}
+	syncIndexForCommand(st, cmd != "normalize" || !nf.dryRun, lang, stderr)
+}
+
 func shouldSyncAfter(cmd string, args []string, code int) bool {
 	if code == exitOK {
 		return true
@@ -50,7 +57,3 @@ func reportIndexWarnings(st *store.Store, warnings []index.Warning, stderr io.Wr
 		fmt.Fprintln(stderr, "ticket: "+pw.Error())
 	}
 }
-
-// WHY: index and search handlers call this in the next waves; the package-level
-// reference keeps staticcheck's unused check satisfied until then.
-var _ = reportIndexWarnings

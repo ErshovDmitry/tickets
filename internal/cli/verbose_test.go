@@ -1,7 +1,6 @@
 package cli
 
-// Verbose logging wiring of the CLI (T-0110, wave 3).
-
+// WHY: verbose wiring tests stay apart from the rows fixtures to fit the 300-line file limit.
 import (
 	"bytes"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
 	"ticket/internal/index"
 )
 

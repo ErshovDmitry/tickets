@@ -85,9 +85,7 @@ func dispatch(cmd string, args []string, env map[string]string, lang domain.Lang
 	} else {
 		code = storeHandlerFor(cmd)(st, args, who, project, lang, stdout, stderr)
 	}
-	if cmd != "index" && shouldSyncAfter(cmd, args, code) {
-		syncIndexForCommand(st, cmd != "normalize" || !nf.dryRun, lang, stderr)
-	}
+	postSyncIndex(cmd, args, code, nf, st, lang, stderr)
 	lg.Info("command.done", "command", cmd, "code", code)
 	warnLockRaced(st, code, lang, stderr)
 	return code
