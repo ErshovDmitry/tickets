@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"ticket/internal/index"
 )
 
 // lockFileName is the store lock file (internal/store lockPath): the dir
@@ -74,7 +75,6 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-// dirState returns a stable description of the files of dir.
 func dirState(t *testing.T, dir string) string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -83,7 +83,7 @@ func dirState(t *testing.T, dir string) string {
 	}
 	var parts []string
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() && e.Name() != index.IndexName {
 			parts = append(parts, e.Name()+"="+readFile(t, filepath.Join(dir, e.Name())))
 		}
 	}

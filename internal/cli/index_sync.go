@@ -1,0 +1,56 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+
+	"ticket/internal/domain"
+	"ticket/internal/index"
+	"ticket/internal/store"
+)
+
+// WHY: replaceable seam keeps dispatch tests independent of index.Save and
+// lets them inject write failures deterministically.
+var syncIndex = index.Sync
+
+func syncIndexForCommand(st *store.Store, allowWrite bool, lang domain.Lang, stderr io.Writer) index.SyncResult {
+	res := syncIndex(st.Dir, allowWrite)
+	if res.ReadOnly {
+		return res
+	}
+	switch {
+	case res.WriteErr != nil:
+		fmt.Fprintln(stderr, warnIndexWriteFailed(lang, res.WriteErr))
+	case res.LoadErr != nil:
+		fmt.Fprintln(stderr, warnIndexFallback(lang))
+	}
+	return res
+}
+
+func shouldSyncAfter(cmd string, args []string, code int) bool {
+	if code == exitOK {
+		return true
+	}
+	if code != exitError {
+		return false
+	}
+	if cmd == "normalize" {
+		return true
+	}
+	return cmd == "archive" && len(args) == 0
+}
+
+func reportIndexWarnings(st *store.Store, warnings []index.Warning, stderr io.Writer) {
+	converted := make([]store.ParseWarning, 0, len(warnings))
+	for _, w := range warnings {
+		converted = append(converted, store.ParseWarning{Name: w.Name, Err: w.Err, Reason: w.Reason})
+	}
+	logParseWarnings(st, converted)
+	for _, pw := range converted {
+		fmt.Fprintln(stderr, "ticket: "+pw.Error())
+	}
+}
+
+// WHY: index and search handlers call this in the next waves; the package-level
+// reference keeps staticcheck's unused check satisfied until then.
+var _ = reportIndexWarnings
