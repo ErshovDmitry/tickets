@@ -85,7 +85,7 @@ func TestRightsWindows_RestrictedDeleted(t *testing.T) {
 	deleted := filepath.Join(dir, "deleted")
 	verify(t, os.Mkdir(deleted, 0o755) == nil, "mkdir deleted failed")
 	verify(t, os.WriteFile(filepath.Join(deleted, "T-0002-deleted.md"), []byte("x"), 0o600) == nil, "write source failed")
-	out, err := exec.Command("icacls", deleted, "/inheritance:r", "/grant:r", "*"+u.User.Sid.String()+":(OI)(CI)(RX)", "/T").CombinedOutput()
+	out, err := exec.Command("icacls", deleted, "/inheritance:r", "/grant:r", "*"+u.User.Sid.String()+":(OI)(CI)(M)", "/T").CombinedOutput() // WHY: M keeps DELETE for t.TempDir cleanup while staying restrictive (no FA/WRITE_DAC/WRITE_OWNER, no inherited or SYSTEM/Administrators ACEs)
 	if err != nil {
 		t.Skipf("cannot set restricted DACL on deleted/: %v: %s", err, out)
 	}
