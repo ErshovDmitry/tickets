@@ -114,11 +114,11 @@ func TestDump(t *testing.T) {
 	dumpRec, err := BuildRecord("T-0037-open.md", "main", []byte(recordDumpRaw), 2, time.Time{})
 	ck(t, err == nil, "dump fixture %v", err)
 	dumpRec.Sections = append(dumpRec.Sections, Section{ID: "summary"})
-	snap := &Snapshot{Records: []Record{emptyRec, dumpRec}}
+	snap := &Snapshot{Records: []Record{dumpRec, emptyRec, {Number: "T-0002"}}}
 	got := Dump(snap)
 	wantIDs := []string{"title", "summary", "details", "user-comments", "comments", "journal", "other", "summary"}
-	ck(t, len(got) == 2 && got[0].Number == "T-0001" && got[1].Number == "T-0037" && got[0].Snippet == "", "order/empty %+v", got)
-	ck(t, reflect.DeepEqual(got[1].Sections, wantIDs) && got[1].Snippet == "  detail line  " && got[1].Title == "Title" && got[1].Type == "ENH" && got[1].Status == "open" && got[1].Where == "main", "fields %+v", got[1])
-	got[1].Sections[0] = "changed"
-	ck(t, len(snap.Records[1].Sections) == 8 && snap.Records[1].Sections[0].ID == "title" && snap.Records[0].Snippet == "", "snapshot mutated")
+	ck(t, len(got) == 3 && got[0].Number == "T-0037" && got[1].Number == "T-0001" && got[2].Number == "T-0002" && got[1].Snippet == "", "order/empty %+v", got)
+	ck(t, reflect.DeepEqual(got[0].Sections, wantIDs) && got[0].Snippet == "  detail line  " && got[0].Title == "Title" && got[0].Type == "ENH" && got[0].Status == "open" && got[0].Where == "main", "fields %+v", got[0])
+	got[0].Sections[0] = "changed"
+	ck(t, len(snap.Records[0].Sections) == 8 && snap.Records[0].Sections[0].ID == "title" && snap.Records[1].Snippet == "", "snapshot mutated")
 }
