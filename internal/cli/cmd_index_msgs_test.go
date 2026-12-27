@@ -8,45 +8,52 @@ import (
 	"ticket/internal/index"
 )
 
+func checkMsg(t *testing.T, name, got, want string) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s = %q, want %q", name, got, want)
+	}
+}
 func TestIndexMessages_RUEN(t *testing.T) {
 	ru := indexMessagesFor(domain.LangRU)
 	en := indexMessagesFor(domain.LangEN)
-	if ru.usage == en.usage {
-		t.Fatalf("RU and EN usage must differ: %q", ru.usage)
-	}
-	pairs := []struct{ name, ru, en, wantRU, wantEN string }{
-		{"usage", ru.usage, en.usage, "ticket: index: ожидается rebuild, status или dump", "ticket: index: expected rebuild, status, or dump"}, {"rebuilt", ru.rebuilt, en.rebuilt, "ticket: индекс пересобран: %d тикетов", "ticket: index rebuilt: %d tickets"},
-		{"dump", ru.dumpUnavailable, en.dumpUnavailable, "ticket: индекс недоступен или повреждён; дамп пуст", "ticket: index is unavailable or corrupt; dump is empty"}, {"write", ru.rebuildWriteFailed, en.rebuildWriteFailed, "ticket: не удалось записать индекс: %v", "ticket: could not write the index: %v"},
-		{"state", ru.state, en.state, "ticket: состояние индекса: %s", "ticket: index state: %s"}, {"tickets", ru.tickets, en.tickets, "ticket: тикетов: %d", "ticket: tickets: %d"},
-		{"built", ru.built, en.built, "ticket: собран: %s", "ticket: built: %s"}, {"format", ru.format, en.format, "ticket: формат: %d", "ticket: format: %d"},
-		{"readOnly", ru.readOnly, en.readOnly, "ticket: только чтение: %t", "ticket: read-only: %t"}, {"pending", ru.pending, en.pending, "ticket: ожидают изменения: %d", "ticket: pending changes: %d"},
-		{"unreadable", ru.unreadable, en.unreadable, "ticket: нечитаемых источников: %d", "ticket: unreadable sources: %d"}, {"hint", ru.hint, en.hint, "ticket: сверка идёт по метаданным; после восстановления из бэкапа или изменения прав выполните ticket index rebuild", "ticket: reconciliation uses metadata; after a backup restore or a permission change run ticket index rebuild"},
-	}
-	for _, p := range pairs {
-		if p.ru != p.wantRU {
-			t.Errorf("%s: RU = %q, want %q", p.name, p.ru, p.wantRU)
-		}
-		if p.en != p.wantEN {
-			t.Errorf("%s: EN = %q, want %q", p.name, p.en, p.wantEN)
-		}
-	}
-	formats := []struct {
-		ru, en       string
-		arg          any
-		ruOut, enOut string
+	checkMsg(t, "usage differs", fmt.Sprint(ru.usage == en.usage), "false")
+	cases := []struct {
+		name, ru, en, wantRU, wantEN string
+		arg                          any
 	}{
-		{ru.rebuilt, en.rebuilt, 7, "ticket: индекс пересобран: 7 тикетов", "ticket: index rebuilt: 7 tickets"}, {ru.rebuildWriteFailed, en.rebuildWriteFailed, "boom", "ticket: не удалось записать индекс: boom", "ticket: could not write the index: boom"}, {ru.state, en.state, "ok", "ticket: состояние индекса: ok", "ticket: index state: ok"},
-		{ru.tickets, en.tickets, 3, "ticket: тикетов: 3", "ticket: tickets: 3"}, {ru.built, en.built, "2026-01-02", "ticket: собран: 2026-01-02", "ticket: built: 2026-01-02"}, {ru.format, en.format, 1, "ticket: формат: 1", "ticket: format: 1"},
-		{ru.readOnly, en.readOnly, true, "ticket: только чтение: true", "ticket: read-only: true"}, {ru.pending, en.pending, 2, "ticket: ожидают изменения: 2", "ticket: pending changes: 2"}, {ru.unreadable, en.unreadable, 4, "ticket: нечитаемых источников: 4", "ticket: unreadable sources: 4"},
+		{"pairs/usage", ru.usage, en.usage, "ticket: index: ожидается rebuild, status или dump", "ticket: index: expected rebuild, status, or dump", nil},
+		{"pairs/rebuilt", ru.rebuilt, en.rebuilt, "ticket: индекс пересобран: %d тикетов", "ticket: index rebuilt: %d tickets", nil},
+		{"pairs/dump", ru.dumpUnavailable, en.dumpUnavailable, "ticket: индекс недоступен или повреждён; дамп пуст", "ticket: index is unavailable or corrupt; dump is empty", nil},
+		{"pairs/write", ru.rebuildWriteFailed, en.rebuildWriteFailed, "ticket: не удалось записать индекс: %v", "ticket: could not write the index: %v", nil},
+		{"pairs/state", ru.state, en.state, "ticket: состояние индекса: %s", "ticket: index state: %s", nil},
+		{"pairs/tickets", ru.tickets, en.tickets, "ticket: тикетов: %d", "ticket: tickets: %d", nil},
+		{"pairs/built", ru.built, en.built, "ticket: собран: %s", "ticket: built: %s", nil},
+		{"pairs/format", ru.format, en.format, "ticket: формат: %d", "ticket: format: %d", nil},
+		{"pairs/readOnly", ru.readOnly, en.readOnly, "ticket: только чтение: %t", "ticket: read-only: %t", nil},
+		{"pairs/pending", ru.pending, en.pending, "ticket: ожидают изменения: %d", "ticket: pending changes: %d", nil},
+		{"pairs/unreadable", ru.unreadable, en.unreadable, "ticket: нечитаемых источников: %d", "ticket: unreadable sources: %d", nil},
+		{"pairs/hint", ru.hint, en.hint, "ticket: сверка идёт по метаданным; после восстановления из бэкапа или изменения прав выполните ticket index rebuild", "ticket: reconciliation uses metadata; after a backup restore or a permission change run ticket index rebuild", nil},
+		{"render/rebuilt", ru.rebuilt, en.rebuilt, "ticket: индекс пересобран: 7 тикетов", "ticket: index rebuilt: 7 tickets", 7},
+		{"render/write", ru.rebuildWriteFailed, en.rebuildWriteFailed, "ticket: не удалось записать индекс: boom", "ticket: could not write the index: boom", "boom"},
+		{"render/state", ru.state, en.state, "ticket: состояние индекса: ok", "ticket: index state: ok", "ok"},
+		{"render/tickets", ru.tickets, en.tickets, "ticket: тикетов: 3", "ticket: tickets: 3", 3},
+		{"render/built", ru.built, en.built, "ticket: собран: 2026-01-02", "ticket: built: 2026-01-02", "2026-01-02"},
+		{"render/format", ru.format, en.format, "ticket: формат: 1", "ticket: format: 1", 1},
+		{"render/readOnly", ru.readOnly, en.readOnly, "ticket: только чтение: true", "ticket: read-only: true", true},
+		{"render/pending", ru.pending, en.pending, "ticket: ожидают изменения: 2", "ticket: pending changes: 2", 2},
+		{"render/unreadable", ru.unreadable, en.unreadable, "ticket: нечитаемых источников: 4", "ticket: unreadable sources: 4", 4},
 	}
-	for _, f := range formats {
-		if got := fmt.Sprintf(f.ru, f.arg); got != f.ruOut {
-			t.Errorf("RU render = %q, want %q", got, f.ruOut)
+	for _, c := range cases {
+		gotRU, gotEN := c.ru, c.en
+		if c.arg != nil {
+			gotRU, gotEN = fmt.Sprintf(c.ru, c.arg), fmt.Sprintf(c.en, c.arg)
 		}
-		if got := fmt.Sprintf(f.en, f.arg); got != f.enOut {
-			t.Errorf("EN render = %q, want %q", got, f.enOut)
-		}
+		checkMsg(t, c.name+" RU", gotRU, c.wantRU)
+		checkMsg(t, c.name+" EN", gotEN, c.wantEN)
 	}
+	checkMsg(t, "unknown lang fallback", fmt.Sprintf("%+v", indexMessagesFor(domain.Lang("zz"))), fmt.Sprintf("%+v", en))
+	checkMsg(t, "zz unavailable", indexStateText(domain.Lang("zz"), index.StateUnavailable), "unavailable")
 }
 
 func TestIndexMessages_States(t *testing.T) {
@@ -55,31 +62,24 @@ func TestIndexMessages_States(t *testing.T) {
 		state index.State
 		want  string
 	}{
-		{domain.LangRU, index.StateOK, "ok"}, {domain.LangRU, index.StateUnavailable, "недоступен"},
-		{domain.LangRU, index.StateCorrupt, "повреждён"}, {domain.LangEN, index.StateOK, "ok"},
-		{domain.LangEN, index.StateUnavailable, "unavailable"}, {domain.LangEN, index.StateCorrupt, "corrupt"},
-		{domain.LangRU, index.State("bogus"), "unknown"}, {domain.LangEN, index.State(""), "unknown"},
+		{domain.LangRU, index.StateOK, "ok"},
+		{domain.LangRU, index.StateUnavailable, "недоступен"},
+		{domain.LangRU, index.StateCorrupt, "повреждён"},
+		{domain.LangEN, index.StateOK, "ok"},
+		{domain.LangEN, index.StateUnavailable, "unavailable"},
+		{domain.LangEN, index.StateCorrupt, "corrupt"},
+		{domain.LangRU, index.State("bogus"), "unknown"},
+		{domain.LangEN, index.State(""), "unknown"},
 	}
 	for _, c := range cases {
-		if got := indexStateText(c.lang, c.state); got != c.want {
-			t.Errorf("indexStateText(%s, %q) = %q, want %q", c.lang, c.state, got, c.want)
-		}
+		checkMsg(t, fmt.Sprintf("state %s %q", c.lang, c.state), indexStateText(c.lang, c.state), c.want)
 	}
 }
-
 func TestIndexMessages_NoCyrillicEN(t *testing.T) {
 	en := indexMessagesFor(domain.LangEN)
-	fields := []string{en.usage, en.rebuilt, en.dumpUnavailable, en.rebuildWriteFailed,
-		en.state, en.tickets, en.built, en.format, en.readOnly, en.pending, en.unreadable, en.hint,
-		en.stateOK, en.stateUnavailable, en.stateCorrupt}
+	fields := []string{en.usage, en.rebuilt, en.dumpUnavailable, en.rebuildWriteFailed, en.state, en.tickets, en.built, en.format, en.readOnly, en.pending, en.unreadable, en.hint, en.stateOK, en.stateUnavailable, en.stateCorrupt}
+	fields = append(fields, indexStateText(domain.LangEN, index.StateOK), indexStateText(domain.LangEN, index.StateUnavailable), indexStateText(domain.LangEN, index.StateCorrupt))
 	for _, f := range fields {
-		if hasCyrillic(f) {
-			t.Errorf("EN message contains Cyrillic: %q", f)
-		}
-	}
-	for _, st := range []index.State{index.StateOK, index.StateUnavailable, index.StateCorrupt} {
-		if hasCyrillic(indexStateText(domain.LangEN, st)) {
-			t.Errorf("EN state text for %q contains Cyrillic", st)
-		}
+		checkMsg(t, "EN no Cyrillic in "+f, fmt.Sprint(hasCyrillic(f)), "false")
 	}
 }
