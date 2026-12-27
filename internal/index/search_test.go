@@ -15,11 +15,11 @@ func TestSearchSectionsSnippetAndDedup(t *testing.T) {
 		Number: "T-0010", Status: "open", Where: "main", Type: "ENH", Title: "Тикет",
 		Sections: []Section{
 			sec("title", "# T-0010 · ENH: titleword"),
-			sec("summary", "summaryword"),
+			sec("summary", "summaryword dup"),
 			sec("details", "  shared first  ", "detailsword: тикеты second"),
 			sec("user-comments", "userword"),
 			sec("comments", "agentword"),
-			sec("journal", "journalword"),
+			sec("journal", "journalword dup"),
 			sec("other", "otherword"),
 			sec("details", "shared second"),
 		},
@@ -35,26 +35,28 @@ func TestSearchSectionsSnippetAndDedup(t *testing.T) {
 			t.Fatalf("term %q: hits %#v, want sections %v", term, hits, want)
 		}
 	}
-	hits := Search(recs, p, Query{Terms: []string{"ТИК"}})
-	if !reflect.DeepEqual(hits[0].Sections, []string{"details"}) || hits[0].Snippet != "detailsword: тикеты second" {
+	if hits := Search(recs, p, Query{Terms: []string{"ТИК"}}); !reflect.DeepEqual(hits[0].Sections, []string{"details"}) || hits[0].Snippet != "detailsword: тикеты second" {
 		t.Fatalf("prefix hit %#v", hits[0])
 	}
-	hits = Search(recs, p, Query{Terms: []string{"shared"}})
-	if !reflect.DeepEqual(hits[0].Sections, []string{"details"}) || hits[0].Snippet != "  shared first  " {
+	if hits := Search(recs, p, Query{Terms: []string{"dup"}}); !reflect.DeepEqual(hits[0].Sections, []string{"summary", "journal"}) || hits[0].Snippet != "summaryword dup" {
+		t.Fatalf("multi-section hit %#v", hits[0])
+	}
+	if hits := Search(recs, p, Query{Terms: []string{"shared"}}); !reflect.DeepEqual(hits[0].Sections, []string{"details"}) || hits[0].Snippet != "  shared first  " {
 		t.Fatalf("dedup hit %#v", hits[0])
 	}
 	if got := Search(recs, p, Query{Terms: []string{"tail"}}); len(got) != 0 {
 		t.Fatalf("mid-word substring matched: %#v", got)
 	}
 }
+
 func TestSearchAndAndEmpty(t *testing.T) {
 	recs := []Record{
 		{Number: "T-0001", Sections: []Section{sec("title", "alpha"), sec("details", "beta")}},
 		{Number: "T-0002", Sections: []Section{sec("title", "alpha")}},
 	}
 	p := BuildPostings(recs)
-	hits := Search(recs, p, Query{Terms: []string{"alpha", "BETA"}})
-	if len(hits) != 1 || hits[0].Number != "T-0001" {
+	hits := Search(recs, p, Query{Terms: []string{"BETA", "alpha"}})
+	if len(hits) != 1 || hits[0].Number != "T-0001" || !reflect.DeepEqual(hits[0].Sections, []string{"title", "details"}) || hits[0].Snippet != "alpha" {
 		t.Fatalf("AND hits %#v", hits)
 	}
 	for _, q := range []Query{{Terms: []string{"alpha", "missing"}}, {Terms: []string{}}, {Terms: []string{" !!! ... "}}} {
