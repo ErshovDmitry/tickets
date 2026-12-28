@@ -1,12 +1,12 @@
 ---
 name: ticket-cli
-version: "1.47"
-verified_on: "2026-12-24"
+version: "1.48"
+verified_on: "2026-12-28"
 created: 2026-09-04
-modified: 2026-12-24
+modified: 2026-12-28
 type: guide
-tags: [ticket, tickets, t-nnnn, cli, task-tracker, dogfooding]
-description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, ticket new/list/show/search/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores, projects add, projects edit, projects remove, registry audit, project registry, проекты, реестр проектов, аудит реестра. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
+tags: [ticket, tickets, t-nnnn, cli, task-tracker, dogfooding, index, watch]
+description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, index, watch, ticket new/list/show/search/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores, projects add, projects edit, projects remove, registry audit, project registry, проекты, реестр проектов, аудит реестра. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
 ---
 
 # ticket-cli
@@ -115,13 +115,29 @@ Each of these flags takes the NEXT token as its value, even when that token look
 ticket search <term…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <project>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
 ```
 
-Read-only (never takes the store lock) full-text search across the main directory, `archive/` and `deleted/` at once. Matching is a case-insensitive Unicode substring over seven sections (`title`, `summary`, `details`, `user-comments`, `comments`, `journal`, `meta`); every term must occur at least once (AND), though different terms may match in different sections.
+Read-only (never takes the store lock) full-text search across the main directory, `archive/` and `deleted/` at once. It updates the `.ticket-index.gob` cache itself and falls back to a direct scan when the index is missing, unavailable or corrupt. Matching is a case-insensitive start of a Unicode word over seven sections (`title`, `summary`, `details`, `user-comments`, `comments`, `journal`, `other` — unknown headings); every term must occur at least once (AND), though different terms may match in different sections.
 
 - `--where main|archive|deleted` restricts the locations and is repeatable (default: all three). `--type`/`--priority`/`-P`/`--status` filter by exact case-sensitive values and combine with the terms by AND; `--status` accepts `open|wip|done|closed` only; `-P` is a metadata filter, NEVER a store selector. Value flags keep the last value on repeat; a repeated `--json` is exit 1.
-- Plain output prints two lines per hit: a header formatted as `T-%04d  %-7s  %-7s  %s` (number, status, location, `TYPE: title`) and a four-space-indented line `[sections] snippet` (matched sections in canonical order plus the first matched line). Order is `main` → `archive` → `deleted`, then by number; the same number in different directories yields two hits (never deduplicated).
-- `--json` prints an array of 7-field objects (`number`, `status`, `location`, `type`, `title`, `sections`, `snippet`); empty result = `[]`.
+- Plain output prints two lines per hit: a header formatted as `T-%04d  %-7s  %-7s  %s` (number, status, where, `TYPE: title`) and a four-space-indented line `[sections] snippet` (matched sections in canonical order plus the first matched line). Order is `main` → `archive` → `deleted`, then by number; the same number in different directories yields two hits (never deduplicated).
+- `--json` prints an array of 7-field objects (`number`, `status`, `where`, `type`, `title`, `sections`, `snippet`); empty result = `[]`.
 - `--limit N` caps the output (default 50, `0` = no limit; negative/non-integer is exit 1); truncation prints `ticket: showing N of M matches (--limit 0 shows all)` (RU: `ticket: показано N из M совпадений (--limit 0 — без лимита)`) on stderr with exit 0.
-- Exit codes: `0` on success including NO matches (plain prints `No matches.` / RU `Совпадений нет.`, `--json` prints `[]`); `1` on usage errors (no/blank terms `ticket: search requires at least one term`, invalid enum/`--where`/`--limit` values, missing flag value, unknown flag, repeated `--json`). Parse and duplicate warnings go to stderr with exit 0. Code `2` is never returned.
+- Exit codes: `0` on success including NO matches (plain prints `No matches.` / RU `Совпадений нет.`, `--json` prints `[]`); `1` on usage errors (no/blank terms `ticket: search requires at least one term`, invalid enum/`--where`/`--limit` values, missing flag value, unknown flag, repeated `--json`). Parse, duplicate and index write warnings go to stderr with exit 0; unreadable sources are not searched. Code `2` is never returned.
+
+### `index`
+
+```text
+ticket index rebuild|status|dump|watch
+```
+
+`.ticket-index.gob` is a derived gob cache, not a source of truth (files are authoritative; the index can be deleted at any time). Every single-store command reconciles it and writes it when changes are pending; a missing, unavailable or corrupt index falls back to a direct scan. The only access boundary is file-system permissions (fail closed): unreadable sources are excluded with a `not-readable` warning, a read-only store is detected before any write and commands work by scan, and an index write failure warns on stderr without changing the exit code — except `rebuild` (exit 1, old index kept).
+
+- `rebuild` — rewrites the index from all tickets and prints `index rebuilt: N tickets` (RU: `индекс пересобран: N тикетов`).
+- `status` — writes nothing; prints state `ok`/`unavailable`/`corrupt`, ticket count, build time, format version, read-only flag, pending changes and unreadable sources; always exit 0.
+- `dump [--json]` — writes nothing; `--json` prints an array of `number, status, where, type, title, sections, snippet`; an unavailable or corrupt index prints `[]` plus a stderr warning.
+- `watch` — updates the index on file events, rescans every 60 seconds (an event queue overflow also triggers a full rescan) and prints event lines to stderr; a failed subscription is exit 1, Ctrl+C is exit 0, and the store lock is not held.
+- Above 10 000 tickets (`internal/index/scale.go`) the index warns on stderr `ticket: warning: index contains N tickets (over 10000); a future DB backend may be preferable` (RU: `ticket: внимание: индекс содержит N тикетов (больше 10000); в будущем предпочтительнее backend на БД`); the exit code is unchanged.
+
+Full contract: repo `docs/usage.md` (`## Search`, `## Index`) and `reference.md`.
 
 ### `show`
 
@@ -472,3 +488,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-12-23 | T-0026: `normalize --dry-run` prose claimed it performs no writes at all, ignoring the `.tmp` sweep on store open | Clarified that `--dry-run` rewrites no ticket files (no lock, no write probe), while opening the store still sweeps orphaned `.tmp` files of finished writers; `reference.md` fence re-synced with `internal/cli/templates/usage.ru.txt` (bumped to 1.27); version bumped to 1.45 | 1.45 |
 | 2026-12-24 | T-0018: `normalize` exited 0 even when the incomplete-meta guard skipped a ticket | Documented exit 1 after the whole batch (also with `--dry-run`) when a ticket is skipped for incomplete metadata, while bash-era skips and parse warnings alone stay exit 0; `reference.md` fence re-synced with `usage.ru.txt` (bumped to 1.28); verified against local build `./cmd/ticket` | 1.46 |
 | 2026-12-24 | T-0020: the skill described plain `show` as printing the file byte for byte, which is no longer true — text output now escapes control characters | Documented the escaping (C0 except LF/TAB and DEL as `\xNN`, C1 and bidi/zero-width format runes as `\uNNNN`, invalid UTF-8 byte by byte) for plain, `--section`, `list`, `search`, help and stderr, and stated that `--json` output is unchanged; `reference.md` fence re-synced with `usage.ru.txt` (bumped to 1.29); verified against local build `./cmd/ticket` | 1.47 |
+| 2026-12-28 | T-0044 (MVP-01, 05h): the `search` section still described the old direct-scan substring search over `meta`, and `ticket index` was undocumented | Rewrote the `search` section (index-backed start of a Unicode word, AND over seven sections including `other`, JSON `where` instead of `location`, automatic index reconcile/write and fallback to a direct scan, warnings without an exit-code change), added the `ticket index` section (rebuild/status/dump/watch, read-only store and fail-closed permissions, no-write `status`/`dump`, watch 60 s rescan/overflow/stderr/Ctrl+C, unreadable sources and the 10 000-ticket scale warning) with links to `docs/usage.md` and `reference.md`; added `index`/`watch` to `tags` and the `Keywords:` line; verified the build `ticket version 2.4.0-27-g5267c8f` from the clean tree at `5267c8ff5376396248b66e994836502d25bf676b` — the `reference.md` fence equals `TICKET_LANG=ru ticket help` with the version line replaced by `ticket version <ver>` (`diff` exit 0), and the EN help equals `usage.en.txt`; installed binary rebuilt from the same SHA and installed copies synced byte-for-byte | 1.48 |
