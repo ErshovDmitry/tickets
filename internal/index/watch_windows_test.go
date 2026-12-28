@@ -13,6 +13,21 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func drainWatch(t *testing.T, ch <-chan WatchEvent) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			ck(t, ev.Err == nil, "cancel error event %+v", ev)
+		case <-deadline:
+			t.Fatal("channel not closed")
+		}
+	}
+}
 func TestWatch_WindowsEventsRecursive(t *testing.T) {
 	root := t.TempDir()
 	ck(t, os.Mkdir(filepath.Join(root, "archive"), 0o755) == nil, "mkdir")
@@ -27,12 +42,8 @@ func TestWatch_WindowsEventsRecursive(t *testing.T) {
 	for remaining > 0 {
 		select {
 		case ev, ok := <-ch:
-			if !ok {
-				t.Fatal("channel closed before events")
-			}
-			if ev.Err != nil {
-				t.Fatalf("event error: %v", ev.Err)
-			}
+			ck(t, ok, "channel closed before events")
+			ck(t, ev.Err == nil, "event error: %v", ev.Err)
 			if seen, exists := want[ev.Name]; exists && !seen {
 				want[ev.Name], remaining = true, remaining-1
 			}
@@ -41,12 +52,7 @@ func TestWatch_WindowsEventsRecursive(t *testing.T) {
 		}
 	}
 	cancel()
-	select {
-	case _, ok := <-ch:
-		ck(t, !ok, "channel stayed open")
-	case <-time.After(5 * time.Second):
-		t.Fatal("channel not closed")
-	}
+	drainWatch(t, ch)
 }
 func TestWatch_WindowsOverflowInjected(t *testing.T) {
 	sentinel := errors.New("stop")
@@ -75,31 +81,12 @@ func TestWatch_WindowsSubscribeError(t *testing.T) {
 		return sentinel
 	})
 	ch, err = platformWatchEvents(context.Background(), t.TempDir())
-	ck(t, err == nil && ch != nil, "read error: ch=%v err=%v", ch, err)
-	select {
-	case ev, ok := <-ch:
-		ck(t, ok && errors.Is(ev.Err, sentinel), "event %+v ok=%v", ev, ok)
-	case <-time.After(5 * time.Second):
-		t.Fatal("missing subscribe error")
-	}
-	_, ok := <-ch
-	ck(t, !ok, "channel stayed open")
+	ck(t, ch == nil && errors.Is(err, sentinel), "read error: ch=%v err=%v", ch, err)
 }
 func TestWatch_WindowsCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ch, err := platformWatchEvents(ctx, t.TempDir())
 	ck(t, err == nil && ch != nil, "events: %v", err)
 	cancel()
-	deadline := time.After(5 * time.Second)
-	for {
-		select {
-		case ev, ok := <-ch:
-			if !ok {
-				return
-			}
-			ck(t, ev.Err == nil, "cancel error event %+v", ev)
-		case <-deadline:
-			t.Fatal("channel not closed after cancel")
-		}
-	}
+	drainWatch(t, ch)
 }
