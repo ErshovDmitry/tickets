@@ -105,6 +105,7 @@ var storeHandlers = map[string]storeHandler{
 	"comment": cmdComment,
 	"section": cmdSection,
 	"archive": cmdArchive,
+	"index":   cmdIndex,
 }
 
 func isStoreCommand(cmd string) bool {
