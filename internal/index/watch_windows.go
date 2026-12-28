@@ -18,6 +18,7 @@ const (
 var (
 	watchBufferSize      uint32 = 64 * 1024
 	readDirectoryChanges        = windows.ReadDirectoryChanges
+	getOverlappedResult         = windows.GetOverlappedResult
 )
 
 type windowsWatch struct {
@@ -83,6 +84,9 @@ func (w *windowsWatch) run(ctx context.Context) {
 				return
 			}
 			deliverWindows(ctx, w.out, WatchEvent{Overflow: true})
+		} else if retlen == 0 {
+			deliverWindows(ctx, w.out, WatchEvent{Err: errors.New("empty file notify buffer")})
+			return
 		} else if names, perr := parseWindowsNotify(w.buf[:retlen]); perr != nil {
 			deliverWindows(ctx, w.out, WatchEvent{Err: perr})
 			return
@@ -104,12 +108,21 @@ func deliverWindows(ctx context.Context, out chan<- WatchEvent, ev WatchEvent) {
 }
 func (w *windowsWatch) start() error {
 	_ = windows.ResetEvent(w.event)
-	err := readDirectoryChanges(w.handle, &w.buf[0], uint32(len(w.buf)), true, windowsWatchMask, &w.retlen, &w.overlapped, 0)
-	w.pending, w.overflow = errors.Is(err, windows.ERROR_IO_PENDING), errors.Is(err, windows.ERROR_NOTIFY_ENUM_DIR)
-	if err == nil || w.pending || w.overflow {
+	w.retlen = 0
+	w.pending, w.overflow = false, false
+	err := readDirectoryChanges(w.handle, &w.buf[0], uint32(len(w.buf)), true, windowsWatchMask, nil, &w.overlapped, 0)
+	switch {
+	case err == nil:
+		return getOverlappedResult(w.handle, &w.overlapped, &w.retlen, false)
+	case errors.Is(err, windows.ERROR_IO_PENDING):
+		w.pending = true
 		return nil
+	case errors.Is(err, windows.ERROR_NOTIFY_ENUM_DIR):
+		w.overflow = true
+		return nil
+	default:
+		return err
 	}
-	return err
 }
 func (w *windowsWatch) wait(ctx context.Context) (uint32, error) {
 	if w.overflow {
@@ -121,7 +134,7 @@ func (w *windowsWatch) wait(ctx context.Context) (uint32, error) {
 		}
 		_, werr := windows.WaitForSingleObject(w.event, windows.INFINITE)
 		if werr == nil {
-			werr = windows.GetOverlappedResult(w.handle, &w.overlapped, &w.retlen, true)
+			werr = getOverlappedResult(w.handle, &w.overlapped, &w.retlen, true)
 		}
 		if werr != nil {
 			return 0, werr
@@ -152,7 +165,7 @@ func parseWindowsNotify(buf []byte) ([]string, error) {
 		if next == 0 {
 			return names, nil
 		}
-		if next < fileNotifyHeaderSize+nameLen || uint64(next) > uint64(len(buf)-off) {
+		if next < fileNotifyHeaderSize+nameLen || uint64(next) > uint64(len(buf)-off-fileNotifyHeaderSize) {
 			return nil, errors.New("malformed file notify offset")
 		}
 		off += int(next)
