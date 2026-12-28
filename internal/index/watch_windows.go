@@ -1,0 +1,150 @@
+//go:build windows
+
+package index
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	fileNotifyHeaderSize = 12
+	windowsWatchMask     = windows.FILE_NOTIFY_CHANGE_FILE_NAME | windows.FILE_NOTIFY_CHANGE_DIR_NAME |
+		windows.FILE_NOTIFY_CHANGE_SIZE | windows.FILE_NOTIFY_CHANGE_LAST_WRITE
+)
+
+var (
+	watchBufferSize      uint32 = 64 * 1024
+	readDirectoryChanges        = windows.ReadDirectoryChanges
+)
+
+type windowsWatch struct {
+	handle     windows.Handle
+	event      windows.Handle
+	overlapped windows.Overlapped
+	buf        []byte
+	out        chan WatchEvent
+}
+
+func platformWatchEvents(ctx context.Context, dir string) (<-chan WatchEvent, error) {
+	path, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return nil, err
+	}
+	handle, err := windows.CreateFile(path, windows.FILE_LIST_DIRECTORY,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OVERLAPPED, 0)
+	if err != nil {
+		return nil, err
+	}
+	event, err := windows.CreateEvent(nil, 0, 0, nil)
+	if err != nil {
+		_ = windows.CloseHandle(handle)
+		return nil, err
+	}
+	w := &windowsWatch{handle: handle, event: event, buf: make([]byte, int(watchBufferSize)), out: make(chan WatchEvent, 16)}
+	w.overlapped.HEvent = event
+	go w.run(ctx)
+	return w.out, nil
+}
+
+func (w *windowsWatch) run(ctx context.Context) {
+	done, cancelDone := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(cancelDone)
+		select {
+		case <-ctx.Done():
+			_ = windows.CancelIoEx(w.handle, &w.overlapped)
+		case <-done:
+		}
+	}()
+	defer func() {
+		close(done)
+		<-cancelDone
+		close(w.out)
+		_ = windows.CloseHandle(w.event)
+		_ = windows.CloseHandle(w.handle)
+	}()
+	for ctx.Err() == nil {
+		retlen, err := w.next(ctx)
+		if err != nil {
+			if ctx.Err() != nil && errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
+				return
+			}
+			if errors.Is(err, windows.ERROR_NOTIFY_ENUM_DIR) {
+				deliverWindows(ctx, w.out, WatchEvent{Overflow: true})
+				continue
+			}
+			deliverWindows(ctx, w.out, WatchEvent{Err: err})
+			return
+		}
+		names, err := parseWindowsNotify(w.buf[:retlen])
+		if err != nil {
+			deliverWindows(ctx, w.out, WatchEvent{Err: err})
+			return
+		}
+		for _, name := range names {
+			deliverWindows(ctx, w.out, WatchEvent{Name: name})
+		}
+	}
+}
+
+func deliverWindows(ctx context.Context, out chan<- WatchEvent, ev WatchEvent) {
+	select {
+	case out <- ev:
+	case <-ctx.Done():
+	}
+}
+
+func (w *windowsWatch) next(ctx context.Context) (uint32, error) {
+	_ = windows.ResetEvent(w.event)
+	var retlen uint32
+	err := readDirectoryChanges(w.handle, &w.buf[0], uint32(len(w.buf)), true, windowsWatchMask, &retlen, &w.overlapped, 0)
+	if errors.Is(err, windows.ERROR_IO_PENDING) {
+		if ctx.Err() != nil {
+			_ = windows.CancelIoEx(w.handle, &w.overlapped)
+		}
+		if _, werr := windows.WaitForSingleObject(w.event, windows.INFINITE); werr != nil {
+			return 0, werr
+		}
+		err = windows.GetOverlappedResult(w.handle, &w.overlapped, &retlen, true)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if retlen > uint32(len(w.buf)) {
+		return 0, errors.New("watch buffer length overflow")
+	}
+	return retlen, nil
+}
+
+func parseWindowsNotify(buf []byte) ([]string, error) {
+	var names []string
+	for off := 0; ; {
+		if off+fileNotifyHeaderSize > len(buf) {
+			return nil, errors.New("malformed file notify buffer")
+		}
+		next := binary.LittleEndian.Uint32(buf[off:])
+		nameLen := binary.LittleEndian.Uint32(buf[off+8:])
+		if nameLen%2 != 0 || uint64(nameLen) > uint64(len(buf)-off-fileNotifyHeaderSize) {
+			return nil, errors.New("malformed file notify name length")
+		}
+		raw := buf[off+fileNotifyHeaderSize : off+fileNotifyHeaderSize+int(nameLen)]
+		u16 := make([]uint16, nameLen/2)
+		for i := range u16 {
+			u16[i] = binary.LittleEndian.Uint16(raw[i*2:])
+		}
+		names = append(names, windows.UTF16ToString(u16))
+		if next == 0 {
+			return names, nil
+		}
+		if next < fileNotifyHeaderSize || uint64(next) > uint64(len(buf)-off) {
+			return nil, errors.New("malformed file notify offset")
+		}
+		off += int(next)
+	}
+}
