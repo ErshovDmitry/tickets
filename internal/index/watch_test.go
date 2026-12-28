@@ -28,7 +28,12 @@ func startWatch(t *testing.T, interval time.Duration, sync func(int) SyncResult)
 	if sync == nil {
 		sync = fixedSync(0, StateOK)
 	}
-	hook(t, &watchSync, func(string, bool) SyncResult { return sync(int(h.calls.Add(1))) })
+	hook(t, &watchSync, func(d string, w bool) SyncResult {
+		if d != root || !w {
+			t.Errorf("watchSync(%q, %v), want (%q, true)", d, w, root)
+		}
+		return sync(int(h.calls.Add(1)))
+	})
 	go func() {
 		h.err = Watch(ctx, root, interval, func(u WatchUpdate) { h.updates <- u })
 		close(h.done)
@@ -47,11 +52,7 @@ func (h *watchRun) waitDone(t *testing.T) {
 		t.Fatal("watch did not stop")
 	}
 }
-func (h *watchRun) stop(t *testing.T) error {
-	h.cancel()
-	h.waitDone(t)
-	return h.err
-}
+func (h *watchRun) stop(t *testing.T) error { h.cancel(); h.waitDone(t); return h.err }
 func (h *watchRun) update(t *testing.T) WatchUpdate {
 	t.Helper()
 	select {
