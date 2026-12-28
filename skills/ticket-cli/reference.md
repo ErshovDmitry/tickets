@@ -1,6 +1,6 @@
 ---
 name: ticket-cli-reference
-version: "1.29"
+version: "1.30"
 created: 2026-09-04
 modified: 2026-12-28
 type: reference
