@@ -22,7 +22,16 @@ func TestIndexMessages_RUEN(t *testing.T) {
 		name, ru, en, wantRU, wantEN string
 		arg                          any
 	}{
-		{"pairs/usage", ru.usage, en.usage, "ticket: index: ожидается rebuild, status или dump", "ticket: index: expected rebuild, status, or dump", nil},
+		{"pairs/usage", ru.usage, en.usage, "ticket: index: ожидается rebuild, status, dump или watch", "ticket: index: expected rebuild, status, dump, or watch", nil},
+		{"pairs/watchSubscribe", ru.watchSubscribe, en.watchSubscribe, "ticket: watch: не удалось подписаться на события индекса: %v", "ticket: watch: cannot subscribe to index events: %v", nil},
+		{"pairs/watchEvent", ru.watchEvent, en.watchEvent, "ticket: watch: обновлено: %q", "ticket: watch: updated: %q", nil},
+		{"pairs/watchOverflow", ru.watchOverflow, en.watchOverflow, "ticket: watch: переполнение очереди; полное пересканирование", "ticket: watch: queue overflow; full rescan", nil},
+		{"pairs/watchRescan", ru.watchRescan, en.watchRescan, "ticket: watch: периодическое пересканирование", "ticket: watch: periodic rescan", nil},
+		{"pairs/watchWriteFailed", ru.watchWriteFailed, en.watchWriteFailed, "ticket: watch: не удалось обновить индекс: %v", "ticket: watch: cannot update index: %v", nil},
+		{"pairs/watchUnavailable", ru.watchUnavailable, en.watchUnavailable, "ticket: watch: индекс недоступен; периодическое пересканирование продолжается", "ticket: watch: index unavailable; periodic rescan remains active", nil},
+		{"render/watchSubscribe", ru.watchSubscribe, en.watchSubscribe, "ticket: watch: не удалось подписаться на события индекса: boom", "ticket: watch: cannot subscribe to index events: boom", "boom"},
+		{"render/watchEvent", ru.watchEvent, en.watchEvent, "ticket: watch: обновлено: \"a\\nb\"", "ticket: watch: updated: \"a\\nb\"", "a\nb"},
+		{"render/watchWriteFailed", ru.watchWriteFailed, en.watchWriteFailed, "ticket: watch: не удалось обновить индекс: boom", "ticket: watch: cannot update index: boom", "boom"},
 		{"pairs/rebuilt", ru.rebuilt, en.rebuilt, "ticket: индекс пересобран: %d тикетов", "ticket: index rebuilt: %d tickets", nil},
 		{"pairs/dump", ru.dumpUnavailable, en.dumpUnavailable, "ticket: индекс недоступен или повреждён; дамп пуст", "ticket: index is unavailable or corrupt; dump is empty", nil},
 		{"pairs/write", ru.rebuildWriteFailed, en.rebuildWriteFailed, "ticket: не удалось записать индекс: %v", "ticket: could not write the index: %v", nil},
@@ -77,9 +86,21 @@ func TestIndexMessages_States(t *testing.T) {
 }
 func TestIndexMessages_NoCyrillicEN(t *testing.T) {
 	en := indexMessagesFor(domain.LangEN)
-	fields := []string{en.usage, en.rebuilt, en.dumpUnavailable, en.rebuildWriteFailed, en.state, en.tickets, en.built, en.format, en.readOnly, en.pending, en.unreadable, en.hint, en.stateOK, en.stateUnavailable, en.stateCorrupt}
+	fields := []string{en.usage, en.rebuilt, en.dumpUnavailable, en.rebuildWriteFailed, en.state, en.tickets, en.built, en.format, en.readOnly, en.pending, en.unreadable, en.hint, en.stateOK, en.stateUnavailable, en.stateCorrupt, en.watchSubscribe, en.watchEvent, en.watchOverflow, en.watchRescan, en.watchWriteFailed, en.watchUnavailable}
 	fields = append(fields, indexStateText(domain.LangEN, index.StateOK), indexStateText(domain.LangEN, index.StateUnavailable), indexStateText(domain.LangEN, index.StateCorrupt))
 	for _, f := range fields {
 		checkMsg(t, "EN no Cyrillic in "+f, fmt.Sprint(hasCyrillic(f)), "false")
+	}
+}
+
+func TestIndexMessages_WatchFields(t *testing.T) {
+	for _, lang := range []domain.Lang{domain.LangEN, domain.LangRU} {
+		m := indexMessagesFor(lang)
+		fields := []string{m.watchSubscribe, m.watchEvent, m.watchOverflow, m.watchRescan, m.watchWriteFailed, m.watchUnavailable}
+		for i, f := range fields {
+			if f == "" {
+				t.Errorf("%s watch field %d is empty", lang, i)
+			}
+		}
 	}
 }
