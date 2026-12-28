@@ -24,7 +24,14 @@ func syncIndexForCommand(st *store.Store, allowWrite bool, lang domain.Lang, std
 	case res.LoadErr != nil:
 		fmt.Fprintln(stderr, warnIndexFallback(lang))
 	}
+	reportScaleWarning(lang, res, stderr)
 	return res
+}
+
+func reportScaleWarning(lang domain.Lang, res index.SyncResult, stderr io.Writer) {
+	if index.ExceedsScale(res.Snapshot) && !res.ReadOnly {
+		fmt.Fprintln(stderr, warnScale(lang, len(res.Snapshot.Records), index.ScaleWarnThreshold))
+	}
 }
 
 func postSyncIndex(cmd string, args []string, code int, nf normalizeFlags, st *store.Store, lang domain.Lang, stderr io.Writer) {
