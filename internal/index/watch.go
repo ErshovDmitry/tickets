@@ -88,7 +88,10 @@ func handleWatchTick(dir string, notify func(WatchUpdate)) {
 	}
 }
 
+// WHY: Sync's writability probe writes this file in dir (internal/store/probe.go); feeding its events back would make Sync retrigger itself forever.
+const probeFilePrefix = ".write-probe."
+
 func ignoredWatchName(name string) bool {
 	base := filepath.Base(name)
-	return base == IndexName || strings.HasPrefix(base, IndexName+".tmp-")
+	return base == IndexName || strings.HasPrefix(base, IndexName+".tmp-") || strings.HasPrefix(base, probeFilePrefix)
 }

@@ -115,8 +115,7 @@ func waitName(t *testing.T, ch <-chan WatchUpdate, name string) {
 }
 func waitLoaded(t *testing.T, root, term string) {
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
-		snap, st, err := Load(root)
-		if err == nil && st == StateOK && snap != nil && (term == "" || len(Search(snap.Records, BuildPostings(snap.Records), Query{Terms: []string{term}})) > 0) {
+		if snap, st, err := Load(root); err == nil && st == StateOK && snap != nil && len(Search(snap.Records, BuildPostings(snap.Records), Query{Terms: []string{term}})) > 0 {
 			return
 		}
 	}
@@ -124,6 +123,7 @@ func waitLoaded(t *testing.T, root, term string) {
 }
 func TestWatch_RealInotify(t *testing.T) {
 	root := t.TempDir()
+	wr(t, filepath.Join(root, "T-0000-open.md"), "# T-0000 · BUG: base\n\n- Status: open\n\n## Details\ninitialtermzero\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	updates, done := make(chan WatchUpdate, 16), make(chan error, 1)
 	go func() { done <- Watch(ctx, root, time.Hour, func(u WatchUpdate) { updates <- u }) }()
@@ -136,7 +136,7 @@ func TestWatch_RealInotify(t *testing.T) {
 			t.Fatal("watch did not stop")
 		}
 	})
-	waitLoaded(t, root, "")
+	waitLoaded(t, root, "initialtermzero")
 	wr(t, filepath.Join(root, "T-0001-open.md"), "# T-0001 · BUG: base\n\n- Status: open\n\n## Details\nuniquetermone\n")
 	waitName(t, updates, "T-0001-open.md")
 	waitLoaded(t, root, "uniquetermone")

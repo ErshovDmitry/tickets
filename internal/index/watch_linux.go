@@ -8,12 +8,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
-const inotifyMask, inotifyBufSize, inotifyPollMS, inotifyProbePrefix = unix.IN_MODIFY | unix.IN_CLOSE_WRITE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO | unix.IN_CREATE | unix.IN_DELETE, 64 * 1024, 100, ".write-probe."
+const inotifyMask, inotifyBufSize, inotifyPollMS = unix.IN_MODIFY | unix.IN_CLOSE_WRITE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO | unix.IN_CREATE | unix.IN_DELETE, 64 * 1024, 100
 
 var inotifyAddWatch = unix.InotifyAddWatch
 
@@ -42,8 +41,7 @@ func runInotify(ctx context.Context, fd int, dir string, rootWd int, out chan<- 
 	defer unix.Close(fd)
 	buf := make([]byte, inotifyBufSize)
 	for ctx.Err() == nil {
-		if err := waitInotify(ctx, fd, unix.Poll); err != nil {
-			deliver(ctx, out, WatchEvent{Err: err})
+		if !waitInotify(ctx, fd, unix.Poll) {
 			return
 		}
 		n, err := unix.Read(fd, buf)
@@ -66,10 +64,6 @@ func handleInotifyEvent(ctx context.Context, fd int, dir string, rootWd int, out
 		deliver(ctx, out, WatchEvent{Overflow: true})
 		return
 	}
-	// WHY: Sync's writability probe writes this file in dir; feeding its events back would make Sync retrigger itself forever.
-	if strings.HasPrefix(name, inotifyProbePrefix) {
-		return
-	}
 	if ev.Mask&unix.IN_ISDIR != 0 && ev.Mask&(unix.IN_CREATE|unix.IN_MOVED_TO) != 0 && int(ev.Wd) == rootWd && (name == "archive" || name == "deleted") {
 		_, _ = inotifyAddWatch(fd, filepath.Join(dir, name), inotifyMask)
 	}
@@ -81,21 +75,21 @@ func deliver(ctx context.Context, out chan<- WatchEvent, ev WatchEvent) {
 	case <-ctx.Done():
 	}
 }
-func waitInotify(ctx context.Context, fd int, poll func([]unix.PollFd, int) (int, error)) error {
+func waitInotify(ctx context.Context, fd int, poll func([]unix.PollFd, int) (int, error)) bool {
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}} // #nosec G115 -- WHY: kernel file descriptors are int32 on Linux; fd came from InotifyInit1.
 	for ctx.Err() == nil {
 		_, err := poll(fds, inotifyPollMS)
-		if !errors.Is(err, nil) {
-			if errors.Is(err, unix.EINTR) {
-				continue
-			}
-			return err
+		if err != nil && !errors.Is(err, unix.EINTR) {
+			return false
+		}
+		if err != nil {
+			continue
 		}
 		if fds[0].Revents&unix.POLLIN != 0 {
-			return nil
+			return true
 		}
 	}
-	return ctx.Err()
+	return false
 }
 func parseInotify(buf []byte, emit func(unix.InotifyEvent, string)) {
 	hdr := unix.SizeofInotifyEvent

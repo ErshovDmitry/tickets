@@ -80,6 +80,7 @@ func TestWatch_IndexAndTempEventsIgnored(t *testing.T) {
 	h := startWatch(t, time.Hour, fixedSync(1, StateOK))
 	h.events <- WatchEvent{Name: filepath.Join("d", IndexName)}
 	h.events <- WatchEvent{Name: filepath.Join("d", indexTempPrefix+"1")}
+	h.events <- WatchEvent{Name: filepath.Join("d", probeFilePrefix+"123-456")}
 	h.events <- WatchEvent{Name: "T-0001-open.md"}
 	u := h.update(t)
 	ck(t, u.Reason == WatchFileEvent && u.Name == "T-0001-open.md", "update %+v", u)
