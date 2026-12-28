@@ -11,6 +11,29 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Fixed
 
+## [2.5.0] - 2026-12-29
+
+### Added
+
+- Ticket index (mode L): a derived `<store>/.ticket-index.gob` cache built from ticket metadata and an inverted word index with Unicode tokenization, covering `main`, `archive/` and `deleted/`; the versioned binary snapshot has a header and CRC, is saved atomically and is reconciled by metadata; unreadable sources are not indexed; temporary index files are restricted to the permissions of every included source (`0600` on Unix when any source is not world-readable or ACL metadata is unclear; Windows DACL inheritance with a restrictive fallback); ticket files remain the source of truth and the index can be deleted at any time. (T-0041, T-0042)
+- `ticket index rebuild|status|dump|watch`: `rebuild` rewrites the index and prints `index rebuilt: N tickets` (a write failure exits 1 and keeps the old index); `status` writes nothing and prints state `ok`/`unavailable`/`corrupt`, count, build time, format, read-only flag, pending changes and unreadable sources; `dump [--json]` prints index records; `watch` updates the index on file events, rescans every 60 seconds (and on event-queue overflow), prints event lines to stderr, exits 1 on a failed subscription, exits 0 on Ctrl+C and never holds the store lock. (T-0043, T-0044)
+- `ticket index watch` with native backends: inotify on Linux and `ReadDirectoryChangesW` on Windows, sharing a portable watch loop with test seams; Windows watches treat a zero-length event buffer as overflow. (T-0044)
+- `ticket search` now queries the index and keeps the cache up to date itself; when the index is missing, unavailable or corrupt it falls back to a direct scan; an index write failure prints a warning to stderr and never changes the exit code; unreadable sources are not searched. (T-0043, T-0044)
+- Index synchronization after CLI commands: when the store is writable and the index is missing or has pending changes, the index is written once; index failures only warn on stderr and fall back to a direct scan; localized RU/EN messages cover rebuild, status, dump, watch and sync fallback. (T-0043)
+- Scale warning: when the index contains more than 10,000 tickets, one localized warning is printed to stderr (read-only stores stay silent); `BenchmarkIndexSearch9999` and scale tests cover 9,999-ticket stores. (T-0044)
+- Fuzz targets for the index snapshot format, postings and section parsers, plus portable and OS-specific watch runtime tests (Linux inotify, Windows `ReadDirectoryChangesW`, overflow small-buffer, subscription failure) and CLI index acceptance tests. (T-0041–T-0044)
+- Documentation and skill sync: `ticket help` and `docs/usage.md` / `docs/ru/usage.md` describe the index commands and the updated `search` contract; the `ticket-cli` skill (1.48) gains the `ticket index` section and the index-backed search contract. (T-0044)
+
+### Changed
+
+- `ticket search` matching changed from case-insensitive substring to case-insensitive start of a Unicode word; the seven searched sections are `title`, `summary`, `details`, `user-comments`, `comments`, `journal` and `other` (renamed from `meta`); the JSON field is `where` (renamed from `location`); `--where` stays repeatable, and filters, ordering (main → archive → deleted, then by number), `--limit` truncation and exit codes are unchanged. (T-0044)
+- `ticket index` is a new command group; `index status` always exits 0 (including unavailable or corrupt state), `index dump --json` prints `[]` with a stderr warning when the index is unavailable or corrupt, and `index rebuild` exits 1 when the new index cannot be written. (T-0043)
+
+### Fixed
+
+- On Windows, ticket files are opened with `FILE_SHARE_DELETE`, so an active watch no longer blocks renaming or deleting a ticket, and a zero-length `ReadDirectoryChangesW` result is treated as an event-queue overflow (triggering a full rescan). (T-0044)
+- `TestNewHelpDoesNotCreateTicket` reads the version line from the same test binary (`ticket version`) instead of expecting `ticket version dev`, so versioned binaries passed via `TICKET_TEST_BIN` pass the test. (T-0046)
+
 ## [2.4.0] - 2026-12-25
 
 ### Added
