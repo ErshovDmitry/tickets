@@ -286,13 +286,21 @@ func assertEmptyDir(t *testing.T, dir, label string) {
 // empty.
 func TestNewHelpDoesNotCreateTicket(t *testing.T) {
 	requireBin(t)
+	verDir := t.TempDir()
+	wantVer, verErr, verCode := runBin(t, ticketBin, verDir, verDir, "version")
+	if verCode != 0 {
+		t.Fatalf("version exit = %d, want 0; stderr: %q", verCode, verErr)
+	}
+	if wantVer == "" {
+		t.Fatalf("version printed empty stdout")
+	}
 	dir := t.TempDir()
 	stdout, stderr, code := runBin(t, ticketBin, dir, dir, "new", "--help")
 	if code != 0 {
 		t.Fatalf("new --help exit = %d, want 0; stderr: %q", code, stderr)
 	}
-	if !strings.HasPrefix(stdout, "ticket version dev\n") {
-		t.Fatalf("stdout %q does not start with the usage text", stdout)
+	if !strings.HasPrefix(stdout, wantVer) {
+		t.Fatalf("stdout %q does not start with the version line %q", stdout, wantVer)
 	}
 	assertEmptyDir(t, dir, "tickets dir")
 }
