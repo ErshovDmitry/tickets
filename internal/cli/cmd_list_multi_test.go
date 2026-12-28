@@ -7,10 +7,20 @@ package cli_test
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ticket/internal/index"
 )
+
+func assertIndexMissing(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, index.IndexName)); !os.IsNotExist(err) {
+		t.Errorf("read-only command wrote an index in %s: %v", dir, err)
+	}
+}
 
 // multiRow renders one expected multi-list line (the §4 row contract).
 func multiRow(num int, store, status, typ, title string) string {
@@ -67,12 +77,14 @@ func TestListAllProjectsNoDedup(t *testing.T) {
 	if stderr != "" {
 		t.Errorf("stderr = %q, want empty", stderr)
 	}
+	assertIndexMissing(t, gen)
+	assertIndexMissing(t, alpha)
 }
 
 // TestListStoresGivenOrder pins the --stores list order (plan §4): beta
 // rows come before alpha rows although the registry lists alpha first.
 func TestListStoresGivenOrder(t *testing.T) {
-	multiFixture(t)
+	root := multiFixture(t)
 	code, stdout, stderr := runRegCLI(t, []string{"list", "--stores", "beta,alpha"}, map[string]string{})
 	if code != 0 {
 		t.Fatalf("list --stores beta,alpha = %d, want 0; stderr: %q", code, stderr)
@@ -82,6 +94,9 @@ func TestListStoresGivenOrder(t *testing.T) {
 		multiRow(3, "alpha", "open", "BUG", "Alpha three") + "\n"
 	if stdout != want {
 		t.Errorf("stdout mismatch:\n got: %q\nwant: %q", stdout, want)
+	}
+	for _, dir := range []string{regGeneralDir(root), filepath.Join(root, "alpha", "tickets"), filepath.Join(root, "beta", "tickets")} {
+		assertIndexMissing(t, dir)
 	}
 }
 

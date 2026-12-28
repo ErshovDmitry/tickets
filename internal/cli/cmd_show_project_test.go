@@ -57,6 +57,8 @@ func TestShowProjectSelectsStore(t *testing.T) {
 	if want := readTicketFile(t, filepath.Join(regGeneralDir(root), "T-0001-open.md")); stdout != want {
 		t.Errorf("stdout = %q, want the general ticket bytes %q", stdout, want)
 	}
+	assertIndexMissing(t, alpha)
+	assertIndexMissing(t, regGeneralDir(root))
 }
 
 // TestShowProjectForeignCWD runs the selector from a foreign temp cwd as a
