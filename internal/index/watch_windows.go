@@ -85,8 +85,8 @@ func (w *windowsWatch) run(ctx context.Context) {
 			}
 			deliverWindows(ctx, w.out, WatchEvent{Overflow: true})
 		} else if retlen == 0 {
-			deliverWindows(ctx, w.out, WatchEvent{Err: errors.New("empty file notify buffer")})
-			return
+			// WHY: on buffer overflow ReadDirectoryChangesW still returns success but discards the buffer and reports lpBytesReturned = 0 (MS Learn), so this is an overflow signal, not a fatal error.
+			deliverWindows(ctx, w.out, WatchEvent{Overflow: true})
 		} else if names, perr := parseWindowsNotify(w.buf[:retlen]); perr != nil {
 			deliverWindows(ctx, w.out, WatchEvent{Err: perr})
 			return

@@ -73,6 +73,30 @@ func TestWatch_WindowsOverflowInjected(t *testing.T) {
 	_, ok = <-ch
 	ck(t, !ok, "channel stayed open")
 }
+func TestWatch_WindowsZeroLengthIsOverflow(t *testing.T) {
+	sentinel := errors.New("stop")
+	calls := 0
+	hook(t, &readDirectoryChanges, func(_ windows.Handle, _ *byte, _ uint32, _ bool, _ uint32, _ *uint32, ov *windows.Overlapped, _ uintptr) error {
+		calls++
+		if calls == 1 {
+			_ = windows.SetEvent(ov.HEvent)
+			return nil
+		}
+		return sentinel
+	})
+	hook(t, &getOverlappedResult, func(_ windows.Handle, _ *windows.Overlapped, retlen *uint32, _ bool) error {
+		*retlen = 0
+		return nil
+	})
+	ch, err := platformWatchEvents(context.Background(), t.TempDir())
+	ck(t, err == nil && ch != nil, "events: %v", err)
+	ev := <-ch
+	ck(t, ev.Overflow && ev.Err == nil, "zero-length overflow event %+v", ev)
+	ev, ok := <-ch
+	ck(t, ok && errors.Is(ev.Err, sentinel), "error event %+v ok=%v", ev, ok)
+	_, ok = <-ch
+	ck(t, !ok, "channel stayed open")
+}
 func TestWatch_WindowsSubscribeError(t *testing.T) {
 	ch, err := platformWatchEvents(context.Background(), filepath.Join(t.TempDir(), "missing"))
 	ck(t, ch == nil && err != nil, "missing dir: ch=%v err=%v", ch, err)
