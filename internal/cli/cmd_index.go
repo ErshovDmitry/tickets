@@ -36,6 +36,12 @@ func cmdIndex(st *store.Store, args []string, who, project string, lang domain.L
 		return indexStatus(st, lang, stdout, stderr)
 	case "dump":
 		return indexDump(st, args, lang, stdout, stderr)
+	case "watch":
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, m.usage)
+			return exitError
+		}
+		return indexWatch(st, lang, stderr)
 	default:
 		fmt.Fprintln(stderr, m.usage)
 		return exitError

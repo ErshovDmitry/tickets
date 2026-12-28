@@ -10,12 +10,20 @@ type indexMessages struct {
 	state, tickets, built, format, readOnly             string
 	pending, unreadable, hint                           string
 	stateOK, stateUnavailable, stateCorrupt             string
+	watchSubscribe, watchEvent, watchOverflow           string
+	watchRescan, watchWriteFailed, watchUnavailable     string
 }
 
 func indexMessagesFor(lang domain.Lang) indexMessages {
 	if lang == domain.LangRU {
 		return indexMessages{
-			usage:              "ticket: index: ожидается rebuild, status или dump",
+			usage:              "ticket: index: ожидается rebuild, status, dump или watch",
+			watchSubscribe:     "ticket: watch: не удалось подписаться на события индекса: %v",
+			watchEvent:         "ticket: watch: обновлено: %q",
+			watchOverflow:      "ticket: watch: переполнение очереди; полное пересканирование",
+			watchRescan:        "ticket: watch: периодическое пересканирование",
+			watchWriteFailed:   "ticket: watch: не удалось обновить индекс: %v",
+			watchUnavailable:   "ticket: watch: индекс недоступен; периодическое пересканирование продолжается",
 			rebuilt:            "ticket: индекс пересобран: %d тикетов",
 			dumpUnavailable:    "ticket: индекс недоступен или повреждён; дамп пуст",
 			rebuildWriteFailed: "ticket: не удалось записать индекс: %v",
@@ -33,7 +41,13 @@ func indexMessagesFor(lang domain.Lang) indexMessages {
 		}
 	}
 	return indexMessages{
-		usage:              "ticket: index: expected rebuild, status, or dump",
+		usage:              "ticket: index: expected rebuild, status, dump, or watch",
+		watchSubscribe:     "ticket: watch: cannot subscribe to index events: %v",
+		watchEvent:         "ticket: watch: updated: %q",
+		watchOverflow:      "ticket: watch: queue overflow; full rescan",
+		watchRescan:        "ticket: watch: periodic rescan",
+		watchWriteFailed:   "ticket: watch: cannot update index: %v",
+		watchUnavailable:   "ticket: watch: index unavailable; periodic rescan remains active",
 		rebuilt:            "ticket: index rebuilt: %d tickets",
 		dumpUnavailable:    "ticket: index is unavailable or corrupt; dump is empty",
 		rebuildWriteFailed: "ticket: could not write the index: %v",
