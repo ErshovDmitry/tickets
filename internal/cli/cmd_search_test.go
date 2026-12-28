@@ -38,16 +38,16 @@ func TestSearchCLI_ThreeLocationsExactPlainFormat(t *testing.T) {
 	if code != 0 || se != "" {
 		t.Fatalf("search: code=%d stderr=%q, want 0 and empty stderr", code, se)
 	}
-	want := "T-0001  open     main     BUG: QuasarCross main item\n    [title, summary] QuasarCross main item\n" +
-		"T-0002  done     archive  OPS: QuasarCross archive item\n    [title, summary] QuasarCross archive item\n" +
-		"T-0003  deleted  deleted  TD: QuasarCross deleted item\n    [title, summary] QuasarCross deleted item\n"
+	want := "T-0001  open     main     BUG: QuasarCross main item\n    ↳ title,summary: # T-0001 · BUG: QuasarCross main item\n" +
+		"T-0002  done     archive  OPS: QuasarCross archive item\n    ↳ title,summary: # T-0002 · OPS: QuasarCross archive item\n" +
+		"T-0003  deleted  deleted  TD: QuasarCross deleted item\n    ↳ title,summary: # T-0003 · TD: QuasarCross deleted item\n"
 	if so != want {
 		t.Errorf("stdout mismatch:\n got: %q\nwant: %q", so, want)
 	}
 
 	so, se, code = runSearchCLI(t, dir, "en", "QuasarCross", "--where", "archive", "--where", "deleted")
-	wantLocs := "T-0002  done     archive  OPS: QuasarCross archive item\n    [title, summary] QuasarCross archive item\n" +
-		"T-0003  deleted  deleted  TD: QuasarCross deleted item\n    [title, summary] QuasarCross deleted item\n"
+	wantLocs := "T-0002  done     archive  OPS: QuasarCross archive item\n    ↳ title,summary: # T-0002 · OPS: QuasarCross archive item\n" +
+		"T-0003  deleted  deleted  TD: QuasarCross deleted item\n    ↳ title,summary: # T-0003 · TD: QuasarCross deleted item\n"
 	if code != 0 || se != "" || so != wantLocs {
 		t.Errorf("--where archive --where deleted: code=%d stderr=%q\n got: %q\nwant: %q", code, se, so, wantLocs)
 	}
@@ -63,7 +63,7 @@ func TestSearchCLI_AndTermsAndSections(t *testing.T) {
 	newTicketPath(t, dir, "en", "OrionNeedle header", "-d", "bodytoken lives here\nsecond line")
 
 	so, se, code := runSearchCLI(t, dir, "en", "OrionNeedle", "bodytoken")
-	want := "T-0001  open     main     BUG: OrionNeedle header\n    [title, summary, details] OrionNeedle header\n"
+	want := "T-0001  open     main     BUG: OrionNeedle header\n    ↳ title,summary,details: # T-0001 · BUG: OrionNeedle header\n"
 	if code != 0 || se != "" || so != want {
 		t.Errorf("AND match: code=%d stderr=%q\n got: %q\nwant: %q", code, se, so, want)
 	}
@@ -74,7 +74,7 @@ func TestSearchCLI_AndTermsAndSections(t *testing.T) {
 	}
 
 	so, _, code = runSearchCLI(t, dir, "en", "bodytoken")
-	if code != 0 || !strings.Contains(so, "[details] bodytoken lives here\n") {
+	if code != 0 || !strings.Contains(so, "    ↳ details: bodytoken lives here\n") {
 		t.Errorf("details-only match sections/snippet: %q", so)
 	}
 }
