@@ -2,7 +2,7 @@
 name: ticket-cli-reference
 version: "1.29"
 created: 2026-09-04
-modified: 2026-12-24
+modified: 2026-12-28
 type: reference
 tags: [ticket, cli, help, reference]
 description: "Verbatim `ticket help` output (RU) — full command reference. The version line is the `ticket version <ver>` placeholder; the verified build is recorded in the `SKILL.md` File History and is always available from `ticket version`."
@@ -44,12 +44,20 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       --json с --all-projects/--stores несовместим (код 1); недоступный стор — предупреждение в stderr и пропуск (код 0)
   ticket search <термин…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <проект>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
       полнотекстовый поиск в основном каталоге, archive и deleted/;
-      совпадение — подстрока без учёта регистра по заголовку, summary, details, user-comments, comments, журналу и метаданным; должны совпасть все термины (И);
-      хит печатает номер, статус, расположение, тип, заголовок, совпавшие секции и первую совпавшую строку; порядок хитов main → archive → deleted, затем по номеру;
+      совпадение — без учёта регистра начало Unicode-слова по заголовку, summary, details, user-comments, comments, журналу и секциям other; должны совпасть все термины (И);
+      search сам обновляет кэш .ticket-index.gob; если индекса нет или он недоступен или повреждён — откат на прямой скан;
+      ошибка записи индекса печатает предупреждение в stderr и не меняет код возврата; по нечитаемым источникам поиск не идёт;
+      хит печатает номер, статус, where, тип, заголовок, совпавшие секции и первую совпавшую строку; порядок хитов main → archive → deleted, затем по номеру;
       --where ограничивает расположения (повторяемый; по умолчанию все три); --type/--priority/-P/--status фильтруют хиты по И;
       --limit N ограничивает вывод (по умолчанию 50, 0 = без лимита); при обрезке в stderr печатается «показано N из M совпадений»;
       нет совпадений — код 0 (JSON печатает []); ошибки использования — код 1; предупреждения разбора и дубликаты номеров идут в stderr;
-      --json выводит массив JSON (7 полей: number, status, location, type, title, sections, snippet); пусто = []
+      --json выводит массив JSON (7 полей: number, status, where, type, title, sections, snippet); пусто = []
+  ticket index rebuild|status|dump|watch
+      rebuild пересобирает .ticket-index.gob по всем тикетам, печатает «индекс пересобран: N тикетов»; ошибка записи — код 1, старый индекс остаётся;
+      status не пишет: печатает состояние ok|недоступен|повреждён, число тикетов, время сборки, формат, только чтение, ожидающие изменения и нечитаемые источники; всегда код 0;
+      dump [--json] не пишет; с --json печатает массив с number, status, where, type, title, sections, snippet; недоступный или повреждённый индекс печатает [] и предупреждение в stderr;
+      watch обновляет индекс по событиям файлов, пересканирует каждые 60 секунд (переполнение очереди событий тоже даёт полное пересканирование), печатает строки событий в stderr;
+      отказ подписки — код 1, Ctrl+C — код 0; лок стора не удерживается
   ticket show <номер|имя-файла> [--section <имя>] [--json] [--project <имя>]
       показать тикет (ищет и в архиве, и в deleted/); неоднозначный номер — код 2 со всеми конфликтующими путями
       --section печатает только тело секции без заголовка (пустая/отсутствующая секция — код 0, пустой stdout; неизвестное имя — код 1)
@@ -194,3 +202,4 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
 | 2026-12-23 | T-0026: `normalize --dry-run` help line claimed it performs no writes at all | Clarified to rewriting no ticket files while a store open still sweeps orphaned `.tmp` files of finished writers; re-synced with `internal/cli/templates/usage.ru.txt` | 1.27 |
 | 2026-12-24 | T-0018: `normalize` help did not mention exit code 1 on an incomplete-meta skip | Added the exit-1 line to the `normalize` block and re-synced the fence with `internal/cli/templates/usage.ru.txt`; verified byte-identical (version line replaced by placeholder) to `TICKET_LANG=ru` `ticket help` of a local `./cmd/ticket` build | 1.28 |
 | 2026-12-24 | T-0020: the help did not say that text output escapes control characters | Added the escaping line to the `show` block and re-synced the fence with `internal/cli/templates/usage.ru.txt`; verified byte-identical (version line replaced by placeholder) to `TICKET_LANG=ru` `ticket help` of a local `./cmd/ticket` build | 1.29 |
+| 2026-12-28 | T-0044 (MVP-01, 05g): `search` switched to index word-prefix semantics and `other` sections, and `index rebuild\|status\|dump\|watch` was added | Re-synced the fence with `internal/cli/templates/usage.ru.txt`; verified byte-identical (version line replaced by placeholder) to `TICKET_LANG=ru` `ticket help` | 1.30 |
