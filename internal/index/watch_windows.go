@@ -112,9 +112,7 @@ func (w *windowsWatch) start() error {
 	w.pending, w.overflow = false, false
 	err := readDirectoryChanges(w.handle, &w.buf[0], uint32(len(w.buf)), true, windowsWatchMask, nil, &w.overlapped, 0)
 	switch {
-	case err == nil:
-		return getOverlappedResult(w.handle, &w.overlapped, &w.retlen, false)
-	case errors.Is(err, windows.ERROR_IO_PENDING):
+	case err == nil, errors.Is(err, windows.ERROR_IO_PENDING):
 		w.pending = true
 		return nil
 	case errors.Is(err, windows.ERROR_NOTIFY_ENUM_DIR):

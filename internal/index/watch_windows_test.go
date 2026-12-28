@@ -83,20 +83,6 @@ func TestWatch_WindowsSubscribeError(t *testing.T) {
 	ch, err = platformWatchEvents(context.Background(), t.TempDir())
 	ck(t, ch == nil && errors.Is(err, sentinel), "read error: ch=%v err=%v", ch, err)
 }
-func TestWatch_WindowsSyncCompletionEmptyBuffer(t *testing.T) {
-	hook(t, &readDirectoryChanges, func(windows.Handle, *byte, uint32, bool, uint32, *uint32, *windows.Overlapped, uintptr) error {
-		return nil
-	})
-	hook(t, &getOverlappedResult, func(windows.Handle, *windows.Overlapped, *uint32, bool) error {
-		return nil
-	})
-	ch, err := platformWatchEvents(context.Background(), t.TempDir())
-	ck(t, err == nil && ch != nil, "events: %v", err)
-	ev, ok := <-ch
-	ck(t, ok && ev.Err != nil && ev.Err.Error() == "empty file notify buffer", "empty buffer event %+v ok=%v", ev, ok)
-	_, ok = <-ch
-	ck(t, !ok, "channel stayed open")
-}
 func TestWatch_WindowsCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ch, err := platformWatchEvents(ctx, t.TempDir())
