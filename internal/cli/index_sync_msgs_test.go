@@ -2,10 +2,12 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"ticket/internal/domain"
+	"ticket/internal/index"
 )
 
 func TestIndexSyncMessages_RUEN(t *testing.T) {
@@ -60,5 +62,63 @@ func TestIndexSyncMessages_NoCyrillicEN(t *testing.T) {
 	}
 	if !strings.Contains(warnIndexWriteFailed(domain.LangRU, err), err.Error()) {
 		t.Error("RU write failure must contain the error text")
+	}
+}
+
+func TestIndexSyncMessages_ScaleWarning(t *testing.T) {
+	const enFmt = "ticket: warning: index contains %d tickets (over %d); a future DB backend may be preferable"
+	const ruFmt = "ticket: внимание: индекс содержит %d тикетов (больше %d); в будущем предпочтительнее backend на БД"
+	cases := []struct {
+		name string
+		lang domain.Lang
+		want string
+		cyr  bool
+	}{
+		{"EN", domain.LangEN, enFmt, false},
+		{"unknown", domain.Lang("de"), enFmt, false},
+		{"RU", domain.LangRU, ruFmt, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := indexSyncMessagesFor(tc.lang).scaleWarning; got != tc.want {
+				t.Errorf("scaleWarning\nwant %q\n got %q", tc.want, got)
+			}
+			want := fmt.Sprintf(tc.want, 10001, 10000)
+			got := warnScale(tc.lang, 10001, 10000)
+			if got != want {
+				t.Errorf("warnScale\nwant %q\n got %q", want, got)
+			}
+			if hasCyrillic(got) != tc.cyr {
+				t.Errorf("warnScale Cyrillic = %v, want %v: %q", hasCyrillic(got), tc.cyr, got)
+			}
+		})
+	}
+}
+
+func TestScale_SyncWarningOnceAndReadOnlySilent(t *testing.T) {
+	dir := resolvedTempDir(t)
+	newTicketPath(t, dir, "en", "Scale ticket")
+	snap := func(n int) *index.Snapshot { return &index.Snapshot{Records: make([]index.Record, n)} }
+	warn := warnScale(domain.LangEN, 10001, index.ScaleWarnThreshold) + "\n"
+	cases := []struct {
+		name string
+		res  index.SyncResult
+		want string
+	}{
+		{"over threshold", index.SyncResult{Snapshot: snap(10001)}, warn},
+		{"at threshold", index.SyncResult{Snapshot: snap(10000)}, ""},
+		{"read-only", index.SyncResult{Snapshot: snap(10001), ReadOnly: true}, ""},
+		{"no snapshot", index.SyncResult{}, ""},
+	}
+	prev := syncIndex
+	t.Cleanup(func() { syncIndex = prev })
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			syncIndex = func(string, bool) index.SyncResult { return tc.res }
+			_, se, code := runDeleteCLI(t, dir, "en", "list")
+			if code != 0 || se != tc.want {
+				t.Fatalf("list = %d stderr=%q, want %q", code, se, tc.want)
+			}
+		})
 	}
 }
