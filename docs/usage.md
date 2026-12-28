@@ -27,10 +27,15 @@ ticket list all -P otherproj   # filter by project (exact match, case-sensitive)
 ticket list --type BUG          # filter by type (exact match, case-sensitive)
 ticket list --priority high     # filter by priority (exact match, case-sensitive)
 
-# full-text search in the main directory, archive and deleted/ (case-insensitive, every term must match)
+# full-text search in the main directory, archive and deleted/ (case-insensitive word prefix, every term must match)
 ticket search export
 ticket search export --type BUG --status open --where main
 ticket search export --limit 0 --json   # no limit, JSON array
+
+# derived index cache: rebuild, diagnostics and file watching
+ticket index rebuild
+ticket index status
+ticket index watch
 
 # show a ticket (searches the archive and deleted/ too)
 ticket show 7
@@ -152,24 +157,33 @@ T-0003  open     BUG: Cross-project entry
 ticket search <term…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <project>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
 ```
 
-`ticket search` is read-only (it never takes the store lock) and looks for a case-insensitive substring (Unicode) in three locations at once: the main directory (`main`), `archive/` (`archive`) and `deleted/` (`deleted`). By default all three locations are searched; `--where` (repeatable) restricts the search to the named locations.
+`ticket search` is read-only (it never takes the store lock) and updates the `.ticket-index.gob` cache itself; when the index is missing, unavailable or corrupt it falls back to a direct scan. It looks for a case-insensitive start of a Unicode word in three places at once: the main directory (`main`), `archive/` (`archive`) and `deleted/` (`deleted`). By default all three are searched; `--where` (repeatable) restricts the search to the named places.
 
-- **Matching:** a ticket matches when every term occurs at least once (AND) — terms may match in different sections. Matching runs over seven sections: `title`, `summary`, `details`, `user-comments`, `comments`, `journal` and `meta` (metadata fields such as number, status, type, priority, project, author, tool and the creation date). Different terms in the same ticket combine by AND, never by OR.
-- **Filters:** `--type` (`BUG`/`OPS`/`TD`/`ENH`), `--priority` (`low`/`normal`/`high`), `-P` (exact project name, case-sensitive; metadata filter, not a store selector) and `--status` (`open`, `wip`, `done` or `closed`) all combine with the terms and with each other by AND. `--where` may be repeated to name several locations (other value flags keep the last value; repeating `--json` is an error).
-- **Order and duplicates:** hits are ordered `main` → `archive` → `deleted`, and by ticket number inside each location. The same number in two different locations (for example main and archive) produces two separate hits.
+- **Matching:** a ticket matches when every term occurs at least once (AND) — terms may match in different sections. Matching runs over seven sections: `title`, `summary`, `details`, `user-comments`, `comments`, `journal` and `other` (sections with an unknown heading). Different terms in the same ticket combine by AND, never by OR. Unreadable sources are not searched.
+- **Filters:** `--type` (`BUG`/`OPS`/`TD`/`ENH`), `--priority` (`low`/`normal`/`high`), `-P` (exact project name, case-sensitive; metadata filter, not a store selector) and `--status` (`open`, `wip`, `done` or `closed`) all combine with the terms and with each other by AND. `--where` may be repeated to name several places (other value flags keep the last value; repeating `--json` is an error).
+- **Order and duplicates:** hits are ordered `main` → `archive` → `deleted`, and by ticket number inside each place. The same number in two different places (for example main and archive) produces two separate hits.
 
-Plain output prints two lines per hit: a header `T-%04d  %-7s  %-7s  %s` (number, status, location, then `TYPE: title`) and a detail line with the matched sections in canonical order and the snippet (the first matched line, searched in section order):
+Plain output prints two lines per hit: a header `T-%04d  %-7s  %-7s  %s` (number, status, where, then `TYPE: title`) and a detail line with the matched sections in canonical order and the snippet (the first matched line, searched in section order):
 
 ```text
 T-0007  open     main     BUG: Export fails on large files
     [title, details] Export fails on large files
 ```
 
-With `--json` the command always prints a JSON array of 7-field objects (`number`, `status`, `location`, `type`, `title`, `sections`, `snippet`), where `sections` is an array of matched section names and `snippet` is the matched line; an empty result prints `[]`.
+With `--json` the command always prints a JSON array of 7-field objects (`number`, `status`, `where`, `type`, `title`, `sections`, `snippet`), where `sections` is an array of matched section names and `snippet` is the matched line; an empty result prints `[]`.
 
 - **`--limit` and truncation:** `--limit N` caps how many hits are printed (default 50; `0` means no limit, and a negative or non-integer value is a usage error). When the result is truncated, stderr prints `ticket: showing N of M matches (--limit 0 shows all)` while exit code stays 0.
 - **Exit codes:** no matches is NOT an error — plain mode prints `No matches.` to stdout and `--json` prints `[]`, both with exit code 0. Usage errors exit 1 with an empty stdout: no terms or a whitespace-only term (`ticket: search requires at least one term`), invalid `--type`/`--priority`/`--status`/`--where`/`--limit` values, missing flag values, unknown flags or a repeated `--json`.
-- **Warnings:** parse warnings and duplicate-number warnings are printed to stderr just like in `list`, and never change the exit code (0). Duplicate numbers are not deduplicated.
+- **Warnings:** parse warnings, duplicate-number warnings and index write warnings are printed to stderr just like in `list`, and never change the exit code (0). Duplicate numbers are not deduplicated.
+
+## Index (`index`)
+
+The index `<store>/.ticket-index.gob` is a derived gob cache of ticket metadata and inverted words, not a second database and not a source of truth: ticket files are authoritative and the index can be deleted at any time without data loss. Every command working with one store reconciles the cache by name, size and modification time and writes it when changes are pending, with explicit exceptions: `index status` and `index dump` never write the index, `normalize --dry-run` writes nothing, and multi-store commands reconcile but never write indexes; a missing, unavailable or corrupt index falls back to a direct scan. An index write failure prints a warning to stderr and never changes the command exit code, except `index rebuild`, which exits 1 and leaves the old index in place. Unreadable sources are excluded with a `not-readable` warning; the only access boundary is file system permissions, re-evaluated on every index write (a permission change or backup restore needs `ticket index rebuild`). A read-only store is detected before any write attempt: the index is not written and commands work by scan.
+
+- `ticket index rebuild` rewrites the index from all tickets and prints `index rebuilt: N tickets`; a write failure exits 1 and keeps the old index.
+- `ticket index status` writes nothing; it prints the state `ok`/`unavailable`/`corrupt`, ticket count, build time, format version, read-only flag, pending changes and unreadable sources, and always exits 0.
+- `ticket index dump [--json]` writes nothing; with `--json` it prints an array of records with `number`, `status`, `where`, `type`, `title`, `sections`, `snippet`. An unavailable or corrupt index prints `[]` with a stderr warning; plain output is human-oriented.
+- `ticket index watch` updates the index on file events, rescans every 60 seconds (an event queue overflow also triggers a full rescan) and prints event lines to stderr. A failed subscription exits 1, Ctrl+C exits 0, and the store lock is not held.
 
 ## Projects and stores (`projects`, `stores`, `--all-projects`, `--stores`, `show --project`)
 
@@ -279,12 +293,20 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       --json cannot be combined with --all-projects/--stores (exit 1); an unavailable store is a stderr warning and a skip (exit 0)
   ticket search <term…> [--type BUG|OPS|TD|ENH] [--priority low|normal|high] [-P <project>] [--status open|wip|done|closed] [--where main|archive|deleted] [--limit N] [--json]
       full-text search in the main directory, archive and deleted/;
-      matching is a case-insensitive substring over the title, summary, details, user-comments, comments, journal and metadata; every term must match (AND);
-      a hit prints the number, status, location, type, title, matched sections and the first matched line; hits are ordered main → archive → deleted, then by number;
-      --where restricts the locations (repeatable; default: all three); --type/--priority/-P/--status filter hits by AND;
+      matching is a case-insensitive start of a Unicode word over the title, summary, details, user-comments, comments, journal and other sections; every term must match (AND);
+      search updates the .ticket-index.gob cache itself; when the index is missing, unavailable or corrupt it falls back to a direct scan;
+      an index write failure prints a warning to stderr and never changes the exit code; unreadable sources are not searched;
+      a hit prints the number, status, where, type, title, matched sections and the first matched line; hits are ordered main → archive → deleted, then by number;
+      --where restricts the places (repeatable; default: all three); --type/--priority/-P/--status filter hits by AND;
       --limit N caps the output (default 50, 0 = no limit); a truncated list prints "showing N of M matches" on stderr;
       no matches is exit 0 (JSON prints []); usage errors are exit 1; parse warnings and duplicate numbers go to stderr;
-      --json outputs a JSON array (7 fields: number, status, location, type, title, sections, snippet); empty = []
+      --json outputs a JSON array (7 fields: number, status, where, type, title, sections, snippet); empty = []
+  ticket index rebuild|status|dump|watch
+      rebuild rewrites .ticket-index.gob from all tickets, prints "index rebuilt: N tickets"; a write failure is exit 1 and the old index stays;
+      status does not write: prints state ok|unavailable|corrupt, ticket count, build time, format, read-only, pending changes and unreadable sources; always exit 0;
+      dump [--json] does not write; with --json prints an array with number, status, where, type, title, sections, snippet; unavailable or corrupt index prints [] and a stderr warning;
+      watch updates the index on file events, rescans every 60 seconds (events queue overflow also triggers a full rescan), prints event lines to stderr;
+      a failed subscription is exit 1, Ctrl+C is exit 0; the store lock is not held
   ticket show <number|filename> [--section <name>] [--json] [--project <name>]
       show a ticket (the archive and deleted/ are searched too); a duplicate number is exit 2 with every conflicting path
       --section prints only the section body without the header (empty or missing section: exit 0, empty stdout; unknown name: exit 1)
