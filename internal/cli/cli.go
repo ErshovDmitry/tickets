@@ -49,38 +49,86 @@ import (
 // paths.Resolve (dir "=" → later error), and glued `-Cpath` keeps working as
 // before. A -C value is taken blindly, so `-C --verbose` swallows the switch
 // as a dir value.
-func extractGlobalFlags(args []string) (dir string, verbose bool, rest []string, err error) {
+type globalFlags struct {
+	dir     string
+	verbose bool
+	db      string
+	config  string
+	as      string
+}
+
+func extractGlobalFlags(args []string) (globalFlags, []string, error) {
+	var f globalFlags
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--verbose":
-			verbose = true
+			f.verbose = true
 			continue
 		case a == "--tickets-dir" || a == "-C":
-			if i+1 >= len(args) {
-				return "", false, nil, fmt.Errorf("ticket: flag %s requires a value", a)
+			val, next, err := flagValue(args, i, a)
+			if err != nil {
+				return globalFlags{}, nil, err
 			}
-			if args[i+1] == "" {
-				return "", false, nil, fmt.Errorf("ticket: flag %s requires a non-empty value", a)
-			}
-			dir = args[i+1]
-			i++
+			f.dir = val
+			i = next
 			continue
 		case strings.HasPrefix(a, "--tickets-dir="):
 			val := strings.SplitN(a, "=", 2)[1]
 			if val == "" {
-				return "", false, nil, fmt.Errorf("ticket: flag %s requires a non-empty value", a)
+				return globalFlags{}, nil, fmt.Errorf("ticket: flag %s requires a non-empty value", a)
 			}
-			dir = val
+			f.dir = val
 			continue
 		case strings.HasPrefix(a, "-C") && len(a) > 2:
-			dir = a[2:]
+			f.dir = a[2:]
+			continue
+		case a == "--db" || a == "--config" || a == "--as":
+			val, next, err := flagValue(args, i, a)
+			if err != nil {
+				return globalFlags{}, nil, err
+			}
+			f.setDBFlag(a, val)
+			i = next
+			continue
+		case strings.HasPrefix(a, "--db=") || strings.HasPrefix(a, "--config=") || strings.HasPrefix(a, "--as="):
+			name, val := splitFlagValue(a)
+			if val == "" {
+				return globalFlags{}, nil, fmt.Errorf("ticket: flag %s requires a non-empty value", name)
+			}
+			f.setDBFlag(name, val)
 			continue
 		default:
-			return dir, verbose, args[i:], nil
+			return f, args[i:], nil
 		}
 	}
-	return dir, verbose, args[len(args):], nil
+	return f, args[len(args):], nil
+}
+
+func flagValue(args []string, i int, name string) (string, int, error) {
+	if i+1 >= len(args) {
+		return "", i, fmt.Errorf("ticket: flag %s requires a value", name)
+	}
+	if args[i+1] == "" {
+		return "", i, fmt.Errorf("ticket: flag %s requires a non-empty value", name)
+	}
+	return args[i+1], i + 1, nil
+}
+
+func splitFlagValue(a string) (string, string) {
+	parts := strings.SplitN(a, "=", 2)
+	return parts[0], parts[1]
+}
+
+func (f *globalFlags) setDBFlag(name, val string) {
+	switch name {
+	case "--db":
+		f.db = val
+	case "--config":
+		f.config = val
+	case "--as":
+		f.as = val
+	}
 }
 
 // domainInitFn and langFromFn are seams for white-box tests: they let the
@@ -105,7 +153,7 @@ var stdinReader io.Reader = os.Stdin
 func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	stdout = newSanitizeWriter(stdout)
 	stderr = newSanitizeWriter(stderr)
-	flagDir, verbose, args, err := extractGlobalFlags(args)
+	flags, args, err := extractGlobalFlags(args)
 	if err != nil {
 		// Missing/empty -C/--tickets-dir is a one-line user error: print and
 		// exit 1 BEFORE any command routing (incl. help/version/unknown) —
@@ -113,6 +161,11 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
+	flagDir := flags.dir
+	verbose := flags.verbose
+	// WHY: 01c-routing wires the db flags into dispatch; until then they are
+	// carried only through this conversion so the seam stays compiled.
+	_ = newDBCLIFlags(flags)
 	cmd := "help"
 	if len(args) > 0 {
 		cmd = args[0]
