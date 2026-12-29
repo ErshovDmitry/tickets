@@ -186,6 +186,26 @@ type dictJSON struct {
 	ErrSearchLimitInvalid  string `json:"errSearchLimitInvalid"`
 	SearchNoMatches        string `json:"searchNoMatches"`
 	SearchTruncated        string `json:"searchTruncated"`
+
+	DbStatusPlainFmt        string `json:"dbStatusPlainFmt"`
+	DbStatusMismatchFmt     string `json:"dbStatusMismatchFmt"`
+	DbStatusMissingParamFmt string `json:"dbStatusMissingParamFmt"`
+	DbStatusMissingRowFmt   string `json:"dbStatusMissingRowFmt"`
+	DbBannerFmt             string `json:"dbBannerFmt"`
+	DbSchemaVersionFmt      string `json:"dbSchemaVersionFmt"`
+	DbInitializedFmt        string `json:"dbInitializedFmt"`
+	DbUnknownSubcommandFmt  string `json:"dbUnknownSubcommandFmt"`
+	DbEnvInvalidFmt         string `json:"dbEnvInvalidFmt"`
+	DbStatusLabelNotSet     string `json:"dbStatusLabelNotSet"`
+	DbPingOK                string `json:"dbPingOK"`
+	DbLabelNotWritable      string `json:"dbLabelNotWritable"`
+	DbMigrateNeedsOwner     string `json:"dbMigrateNeedsOwner"`
+	DbPrincipalMissing      string `json:"dbPrincipalMissing"`
+	DbModeNotImplemented    string `json:"dbModeNotImplemented"`
+	DbNoSubcommand          string `json:"dbNoSubcommand"`
+	DbUsage                 string `json:"dbUsage"`
+	DbConfigError           string `json:"dbConfigError"`
+	DbInitProdRequiresEnv   string `json:"dbInitProdRequiresEnv"`
 }
 
 // loadDict parses JSON data into a dict, with validation.
