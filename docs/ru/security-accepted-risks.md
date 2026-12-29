@@ -166,6 +166,13 @@
 - **Подавление:** нет (не finding zizmor)
 - **Ссылки:** T-0025, T-0078, ревью plan/plan_review/t-0025/r2-code-review.md
 
+## (h) Путь конфига БД и динамический SQL метки окружения (T-0048)
+
+- **Риск:** gosec G304 на `internal/db/config.go` и G201/G202 на `internal/db/envlabel.go` (файл появляется в 04-label).
+- **Сценарий:** путь `--config` задаёт пользователь, файл открывается по явному пути; `envlabel.go` формирует динамический SQL `ALTER DATABASE ... SET` и `COMMENT ON DATABASE`.
+- **Контроль:** `LoadFile` вызывает `CheckConfigPerm` до чтения на Unix (требуется 0600, ошибки без содержимого и секретов); `envlabel.go` квотит идентификатор через `pgx.Identifier`, а значение метки ограничено `PROD`/`TEST`.
+- **Подавление:** записи gosec `-exclude-rules` `internal/db/config\.go$:G304` и `internal/db/envlabel\.go$:G201,G202` в `ci.yml` (не finding zizmor).
+
 ## Журнал аудита
 
 | Дата | zizmor | Commit репо | SHA-256 вендоренного bundle | SHA-256 вендоренного root | Результат аудита | Следующий пересмотр |

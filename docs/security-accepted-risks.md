@@ -167,6 +167,13 @@ baseline review procedure is in [docs/ci-triage.md](ci-triage.md).
 - **Suppression:** none (not a zizmor finding)
 - **Links:** T-0025, T-0078, review plan/plan_review/t-0025/r2-code-review.md
 
+## (h) DB config file path and env-label dynamic SQL (T-0048)
+
+- **Risk:** gosec G304 on `internal/db/config.go` and G201/G202 on `internal/db/envlabel.go` (file added in 04-label).
+- **Scenario:** `--config` path is chosen by the user and opened by explicit path; `envlabel.go` builds dynamic `ALTER DATABASE ... SET` and `COMMENT ON DATABASE` SQL.
+- **Control:** `LoadFile` calls `CheckConfigPerm` before reading on Unix (0600 required, errors carry no file contents or secrets); `envlabel.go` quotes the identifier via `pgx.Identifier` and restricts the label value to `PROD`/`TEST`.
+- **Suppression:** gosec `-exclude-rules` entries `internal/db/config\.go$:G304` and `internal/db/envlabel\.go$:G201,G202` in `ci.yml` (not a zizmor finding).
+
 ## Audit log
 
 | Date | zizmor | Repo commit | Vendored bundle SHA-256 | Vendored root SHA-256 | Audit result | Next review |
