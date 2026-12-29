@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"ticket/internal/db"
 	"ticket/internal/domain"
 )
 
@@ -163,9 +164,6 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 	}
 	flagDir := flags.dir
 	verbose := flags.verbose
-	// WHY: 01c-routing wires the db flags into dispatch; until then they are
-	// carried only through this conversion so the seam stays compiled.
-	_ = newDBCLIFlags(flags)
 	cmd := "help"
 	if len(args) > 0 {
 		cmd = args[0]
@@ -202,6 +200,39 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 			}
 			printWriteSchema(stdout)
 			return exitOK
+		}
+	}
+	flagsDB := newDBCLIFlags(flags)
+	var file *db.FileConfig
+	if cmd == "db" {
+		var rest []string
+		flagsDB, rest, err = dbFlags(args[1:], flagsDB)
+		if err != nil {
+			fmt.Fprintln(stderr, dbErrorText(lang, err, dbSecrets(db.Config{}, env, nil, flagsDB)...))
+			return exitError
+		}
+		subcmd := ""
+		var subargs []string
+		if len(rest) > 0 {
+			subcmd, subargs = rest[0], rest[1:]
+		}
+		if flagsDB.config != "" {
+			if file, err = db.LoadFile(flagsDB.config, stdinReader); err != nil {
+				fmt.Fprintln(stderr, dbErrorText(lang, err, dbSecrets(db.Config{}, env, nil, flagsDB)...))
+				return exitError
+			}
+		}
+		return runDBMode(cmd, subcmd, subargs, flagsDB, file, env, lang, stdout, stderr)
+	}
+	if isStoreCommand(cmd) {
+		if flags.config != "" {
+			if file, err = db.LoadFile(flags.config, stdinReader); err != nil {
+				fmt.Fprintln(stderr, dbErrorText(lang, err, dbSecrets(db.Config{}, env, nil, flagsDB)...))
+				return exitError
+			}
+		}
+		if db.IsDBMode(flags.db, file, env) {
+			return runDBMode(cmd, "", args[1:], flagsDB, file, env, lang, stdout, stderr)
 		}
 	}
 	switch cmd {
