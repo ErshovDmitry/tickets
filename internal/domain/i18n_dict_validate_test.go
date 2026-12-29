@@ -27,12 +27,13 @@ func validDict(t *testing.T) dictJSON {
 // pointer into dj. It is the single source of truth for "exactly one field
 // broken" test cases; the reflect test below guards its completeness.
 func stringFieldSetters(dj *dictJSON) map[string]*string {
-	setters := make(map[string]*string, 149)
+	setters := make(map[string]*string, 168)
 	for _, part := range []map[string]*string{
 		stringFieldSettersPart1(dj),
 		stringFieldSettersPart2(dj),
 		stringFieldSettersPart3(dj),
 		stringFieldSettersPart4(dj),
+		stringFieldSettersPart5(dj),
 	} {
 		for key, field := range part {
 			setters[key] = field
@@ -210,8 +211,32 @@ func stringFieldSettersPart4(dj *dictJSON) map[string]*string {
 	}
 }
 
+func stringFieldSettersPart5(dj *dictJSON) map[string]*string {
+	return map[string]*string{
+		"dbStatusPlainFmt":        &dj.DbStatusPlainFmt,
+		"dbStatusMismatchFmt":     &dj.DbStatusMismatchFmt,
+		"dbStatusMissingParamFmt": &dj.DbStatusMissingParamFmt,
+		"dbStatusMissingRowFmt":   &dj.DbStatusMissingRowFmt,
+		"dbBannerFmt":             &dj.DbBannerFmt,
+		"dbSchemaVersionFmt":      &dj.DbSchemaVersionFmt,
+		"dbInitializedFmt":        &dj.DbInitializedFmt,
+		"dbUnknownSubcommandFmt":  &dj.DbUnknownSubcommandFmt,
+		"dbEnvInvalidFmt":         &dj.DbEnvInvalidFmt,
+		"dbStatusLabelNotSet":     &dj.DbStatusLabelNotSet,
+		"dbPingOK":                &dj.DbPingOK,
+		"dbLabelNotWritable":      &dj.DbLabelNotWritable,
+		"dbMigrateNeedsOwner":     &dj.DbMigrateNeedsOwner,
+		"dbPrincipalMissing":      &dj.DbPrincipalMissing,
+		"dbModeNotImplemented":    &dj.DbModeNotImplemented,
+		"dbNoSubcommand":          &dj.DbNoSubcommand,
+		"dbUsage":                 &dj.DbUsage,
+		"dbConfigError":           &dj.DbConfigError,
+		"dbInitProdRequiresEnv":   &dj.DbInitProdRequiresEnv,
+	}
+}
+
 // TestValidateDictStringFieldsCovered guards the setter table: dictJSON must
-// have exactly 149 string fields, every one covered by stringFieldSetters,
+// have exactly 168 string fields, every one covered by stringFieldSetters,
 // and each setter must point at the struct field carrying the same json tag.
 // A newly added string field without a test case fails here.
 func TestValidateDictStringFieldsCovered(t *testing.T) {
@@ -241,8 +266,8 @@ func TestValidateDictStringFieldsCovered(t *testing.T) {
 		}
 		*sp = ""
 	}
-	if stringFields != 149 {
-		t.Errorf("dictJSON: expected 149 string fields, got %d", stringFields)
+	if stringFields != 168 {
+		t.Errorf("dictJSON: expected 168 string fields, got %d", stringFields)
 	}
 	if len(setters) != stringFields {
 		t.Errorf("setter table: expected %d entries, got %d", stringFields, len(setters))
@@ -304,8 +329,8 @@ func TestValidateDictHeaders(t *testing.T) {
 // expects the "<jsonKey>: empty" error for it.
 func TestValidateDictEmptyFields(t *testing.T) {
 	probe := stringFieldSetters(&dictJSON{})
-	if len(probe) != 149 {
-		t.Fatalf("setter table: expected 149 entries, got %d", len(probe))
+	if len(probe) != 168 {
+		t.Fatalf("setter table: expected 168 entries, got %d", len(probe))
 	}
 	for key := range probe {
 		t.Run(key, func(t *testing.T) {
@@ -321,5 +346,32 @@ func TestValidateDictEmptyFields(t *testing.T) {
 				t.Errorf("error: got %q, want %q", err.Error(), want)
 			}
 		})
+	}
+}
+
+func TestDBDictRulesAppendedAfterBase(t *testing.T) {
+	const baseRules = 278
+	if len(dbDictRules) != 39 || len(dictValidationRules) != baseRules+len(dbDictRules) {
+		t.Fatalf("rules count: dbDictRules=%d, total=%d; want 39 and %d", len(dbDictRules), len(dictValidationRules), baseRules+39)
+	}
+	dj := dictJSONWithFieldNames()
+	newFields := make(map[string]bool, len(dbDictRules))
+	for i, rule := range dbDictRules {
+		got, want := dictValidationRules[baseRules+i], rule
+		if got.value(dj) != want.value(dj) {
+			t.Errorf("rule %d value: got %q, want %q", baseRules+i, got.value(dj), want.value(dj))
+		}
+		for _, probe := range []string{"", "plain text", "%s %s %s"} {
+			gotErr, wantErr := got.check(probe), want.check(probe)
+			if (gotErr == nil) != (wantErr == nil) || (gotErr != nil && gotErr.Error() != wantErr.Error()) {
+				t.Errorf("rule %d check(%q): got %v, want %v", baseRules+i, probe, gotErr, wantErr)
+			}
+		}
+		newFields[got.value(dj)] = true
+	}
+	for i := 0; i < baseRules; i++ {
+		if newFields[dictValidationRules[i].value(dj)] {
+			t.Fatalf("base rule %d reads a new db field %q", i, dictValidationRules[i].value(dj))
+		}
 	}
 }

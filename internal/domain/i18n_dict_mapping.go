@@ -63,7 +63,30 @@ func dictFromJSON(dj dictJSON, headers [5]string) *dict {
 	}
 	applyDictCommandMessages(d, dj)
 	applyDictRegistryMessages(d, dj)
+	applyDictDBMessages(d, dj)
 	return d
+}
+
+func applyDictDBMessages(d *dict, dj dictJSON) {
+	d.dbStatusPlainFmt = dj.DbStatusPlainFmt
+	d.dbStatusMismatchFmt = dj.DbStatusMismatchFmt
+	d.dbStatusMissingParamFmt = dj.DbStatusMissingParamFmt
+	d.dbStatusMissingRowFmt = dj.DbStatusMissingRowFmt
+	d.dbBannerFmt = dj.DbBannerFmt
+	d.dbSchemaVersionFmt = dj.DbSchemaVersionFmt
+	d.dbInitializedFmt = dj.DbInitializedFmt
+	d.dbUnknownSubcommandFmt = dj.DbUnknownSubcommandFmt
+	d.dbEnvInvalidFmt = dj.DbEnvInvalidFmt
+	d.dbStatusLabelNotSet = dj.DbStatusLabelNotSet
+	d.dbPingOK = dj.DbPingOK
+	d.dbLabelNotWritable = dj.DbLabelNotWritable
+	d.dbMigrateNeedsOwner = dj.DbMigrateNeedsOwner
+	d.dbPrincipalMissing = dj.DbPrincipalMissing
+	d.dbModeNotImplemented = dj.DbModeNotImplemented
+	d.dbNoSubcommand = dj.DbNoSubcommand
+	d.dbUsage = dj.DbUsage
+	d.dbConfigError = dj.DbConfigError
+	d.dbInitProdRequiresEnv = dj.DbInitProdRequiresEnv
 }
 
 // WHY: T-0006 — the projection is an explicit field copy split across

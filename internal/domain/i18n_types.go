@@ -237,6 +237,26 @@ type dict struct {
 	errSearchLimitInvalid  string // no placeholders
 	searchNoMatches        string // no placeholders
 	searchTruncated        string // 2 %d: shown count, total count
+
+	dbStatusPlainFmt        string
+	dbStatusMismatchFmt     string
+	dbStatusMissingParamFmt string
+	dbStatusMissingRowFmt   string
+	dbBannerFmt             string
+	dbSchemaVersionFmt      string
+	dbInitializedFmt        string
+	dbUnknownSubcommandFmt  string
+	dbEnvInvalidFmt         string
+	dbStatusLabelNotSet     string
+	dbPingOK                string
+	dbLabelNotWritable      string
+	dbMigrateNeedsOwner     string
+	dbPrincipalMissing      string
+	dbModeNotImplemented    string
+	dbNoSubcommand          string
+	dbUsage                 string
+	dbConfigError           string
+	dbInitProdRequiresEnv   string
 }
 
 // Init error classes returned (wrapped) by loadFromFS and stored by the
