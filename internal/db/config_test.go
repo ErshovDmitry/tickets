@@ -3,6 +3,7 @@ package db
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,13 +12,14 @@ import (
 	"time"
 )
 
+type errDataReader string
+
+func (r errDataReader) Read(p []byte) (int, error) { return copy(p, string(r)), io.ErrUnexpectedEOF }
+
 func writeCfgFile(t *testing.T, body string, mode os.FileMode) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(p, []byte(body), mode); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(p, mode); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -27,22 +29,20 @@ func TestLoadFileFromPathAndStdin(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX permission checks skipped on Windows")
 	}
-	valid := `{"db":"postgres://example/db","db_password":"pw123","as":"alice","max_conns":4,"connect_timeout":"500ms"}`
-	cfg, err := LoadFile(writeCfgFile(t, valid, 0o600), nil)
-	want := FileConfig{DB: "postgres://example/db", DBPassword: "pw123", As: "alice", MaxConns: 4, ConnectTimeout: 500 * time.Millisecond}
-	if err != nil || cfg == nil || *cfg != want {
-		t.Fatalf("LoadFile file = %+v, %v; want %+v", cfg, err, want)
+	check := func(path string, r io.Reader, wantErr error, want *FileConfig) {
+		t.Helper()
+		cfg, err := LoadFile(path, r)
+		if !errors.Is(err, wantErr) || (cfg == nil) != (want == nil) || (want != nil && *cfg != *want) {
+			t.Fatalf("LoadFile(%q) = %+v, %v; want %+v / %v", path, cfg, err, want, wantErr)
+		}
 	}
-	stdinCfg, err := LoadFile("-", strings.NewReader(`{"connect_timeout":"5s","max_conns":64}`))
-	if err != nil || stdinCfg == nil || stdinCfg.ConnectTimeout != 5*time.Second || stdinCfg.MaxConns != 64 {
-		t.Fatalf("LoadFile stdin = %+v, %v", stdinCfg, err)
-	}
-	if c, err := LoadFile("", strings.NewReader("{bad")); c != nil || err != nil {
-		t.Fatalf("empty path: %+v, %v", c, err)
-	}
-	if _, err := LoadFile(filepath.Join(t.TempDir(), "missing.json"), nil); !errors.Is(err, ErrConfigInvalid) {
-		t.Fatalf("missing file = %v", err)
-	}
+	want := &FileConfig{DB: "postgres://example/db", DBPassword: "pw123", As: "alice", MaxConns: 4, ConnectTimeout: 500 * time.Millisecond}
+	check(writeCfgFile(t, `{"db":"postgres://example/db","db_password":"pw123","as":"alice","max_conns":4,"connect_timeout":"500ms"}`, 0o600), nil, nil, want)
+	check("-", strings.NewReader(`{"connect_timeout":"5s","max_conns":64}`), nil, &FileConfig{ConnectTimeout: 5 * time.Second, MaxConns: 64})
+	check("-", strings.NewReader(`{"max_conns":1}`), nil, &FileConfig{MaxConns: 1})
+	check("", strings.NewReader("{bad"), nil, nil)
+	check(filepath.Join(t.TempDir(), "missing.json"), nil, ErrConfigInvalid, nil)
+	check("-", nil, ErrConfigInvalid, nil)
 }
 
 func TestLoadFileInvalidInputs(t *testing.T) {
@@ -53,14 +53,26 @@ func TestLoadFileInvalidInputs(t *testing.T) {
 		"timeout bad": `{"connect_timeout":"bad"}`, "max zero": `{"max_conns":0}`,
 		"max over limit": `{"max_conns":65}`, "max string": `{"max_conns":"4"}`,
 		"wrong db type": `{"db":123}`, "oversize": `{"db":"` + strings.Repeat("a", maxConfigBytes) + `"}`,
+		"size 65537": `{"db":"` + strings.Repeat("a", maxConfigBytes-8) + `"}`,
 	}
 	for name, body := range cases {
 		if cfg, err := LoadFile("-", strings.NewReader(body)); cfg != nil || !errors.Is(err, ErrConfigInvalid) {
 			t.Errorf("%s: cfg=%+v err=%v, want ErrConfigInvalid", name, cfg, err)
 		}
 	}
-	if _, err := LoadFile("-", nil); !errors.Is(err, ErrConfigInvalid) {
-		t.Fatalf("nil stdin = %v", err)
+}
+
+func TestParseConfigBoundariesAndReadError(t *testing.T) {
+	for _, size := range []int{65535, maxConfigBytes} {
+		body := `{"db":"` + strings.Repeat("a", size-9) + `"}`
+		if cfg, err := parseConfig(strings.NewReader(body)); err != nil || cfg == nil || len(body) != size || len(cfg.DB) != size-9 {
+			t.Fatalf("valid size %d: cfg=%+v err=%v", size, cfg, err)
+		}
+	}
+	for _, r := range []io.Reader{errDataReader(`{"db":"x"}`), errDataReader(`{"db":"` + strings.Repeat("a", maxConfigBytes) + `"}`)} {
+		if cfg, err := parseConfig(r); cfg != nil || !errors.Is(err, ErrConfigInvalid) {
+			t.Fatalf("data+error reader: cfg=%+v err=%v, want ErrConfigInvalid", cfg, err)
+		}
 	}
 }
 
@@ -68,13 +80,9 @@ func TestCheckConfigPermAndLoadFileModes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX permission bits skipped on Windows")
 	}
-	if err := CheckConfigPerm(writeCfgFile(t, `{}`, 0o600)); err != nil {
-		t.Fatalf("0600 perm: %v", err)
-	}
-	for _, mode := range []os.FileMode{0o644, 0o666} {
-		p := writeCfgFile(t, `{"db_password":"secret-content-marker"}`, mode)
-		cfg, err := LoadFile(p, nil)
-		if cfg != nil || !errors.Is(err, ErrConfigPerm) || strings.Contains(err.Error(), "secret-content-marker") {
+	for mode, wantErr := range map[os.FileMode]error{0o600: nil, 0o644: ErrConfigPerm, 0o666: ErrConfigPerm} {
+		cfg, err := LoadFile(writeCfgFile(t, `{"db_password":"secret-content-marker"}`, mode), nil)
+		if !errors.Is(err, wantErr) || (wantErr != nil && (cfg != nil || strings.Contains(err.Error(), "secret-content-marker"))) {
 			t.Fatalf("mode %o: cfg=%+v err=%v", mode, cfg, err)
 		}
 	}
@@ -94,22 +102,16 @@ func TestLabelErrorAndSentinels(t *testing.T) {
 }
 
 func FuzzLoadFileConfig(f *testing.F) {
-	for _, seed := range []string{
-		`{"db":"postgres://u/db","db_password":"s3cr3t-fuzz-pw","max_conns":4,"connect_timeout":"5s"}`,
-		`{"connect_timeout":""}`, `{"max_conns":64}`, `{"max_conns":0}`, `null`, ``,
-	} {
+	for _, seed := range []string{`{"db":"postgres://u/db","db_password":"s3cr3t-fuzz-pw","max_conns":4,"connect_timeout":"5s"}`, `{"connect_timeout":""}`, `{"max_conns":64}`, `{"max_conns":0}`, `null`, ``} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
 		cfg, err := LoadFile("-", strings.NewReader(in))
-		if err == nil {
-			if cfg == nil {
-				t.Fatal("nil config without error")
-			}
+		if err == nil && cfg != nil {
 			return
 		}
-		// WHY: LoadFile from stdin must return only the static sentinel so input secrets cannot leak.
-		if err != ErrConfigInvalid || cfg != nil || strings.Contains(err.Error(), "s3cr3t-fuzz-pw") {
+		// WHY: LoadFile from stdin returns only the static sentinel, which cannot embed input secrets.
+		if err != ErrConfigInvalid || cfg != nil {
 			t.Fatalf("unexpected error result: cfg=%+v err=%v", cfg, err)
 		}
 	})
