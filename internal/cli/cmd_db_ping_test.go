@@ -25,6 +25,9 @@ func requireTestDB(t *testing.T) string {
 
 func TestDBPing(t *testing.T) {
 	en := domain.LangEN
+	if defaultPingTimeout != 5*time.Second {
+		t.Fatalf("defaultPingTimeout = %v", defaultPingTimeout)
+	}
 	baseEnv := func(extra map[string]string) map[string]string {
 		env := map[string]string{"TICKET_LANG": string(en)}
 		for k, v := range extra {
@@ -87,12 +90,13 @@ func TestDBPing(t *testing.T) {
 		}
 	})
 	t.Run("success under guard", func(t *testing.T) {
-		dsn := requireTestDB(t)
+		owner, _, _ := testDB(t)
 		work := t.TempDir()
 		t.Chdir(work)
-		code, stdout, stderr := runDBCapture([]string{"db", "ping"}, baseEnv(map[string]string{"TICKETS_DB_URL": dsn}))
-		if code != 0 || !strings.HasPrefix(stderr, "ticket: ") || stdout != domain.DBPingOK(en)+"\n" {
-			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		code, stdout, stderr := runDBCapture([]string{"db", "ping"}, baseEnv(map[string]string{"TICKETS_DB_URL": owner}))
+		wantErr := domain.DBBanner(en, domain.StateLabelNotSet, "", "") + "\n"
+		if code != 0 || stderr != wantErr || stdout != domain.DBPingOK(en)+"\n" {
+			t.Fatalf("code=%d stdout=%q stderr=%q, want stderr=%q", code, stdout, stderr, wantErr)
 		}
 		if entries, err := os.ReadDir(work); err != nil || len(entries) != 0 {
 			t.Fatalf("files created in cwd: %v err=%v", entries, err)

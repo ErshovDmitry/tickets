@@ -50,36 +50,50 @@ func TestDBStatus(t *testing.T) {
 			t.Fatalf("default DSN: code=%d stderr=%q", code, stderr)
 		}
 	})
-	for _, tc := range []struct {
-		name, sql              string
-		migrate, app           bool
-		state                  domain.DBState
-		tableLabel, paramLabel string
-		version                int
-	}{
+	dbStatusStateCases(t, langs)
+}
+
+type dbStatusCase struct {
+	name, sql              string
+	migrate, app           bool
+	state                  domain.DBState
+	tableLabel, paramLabel string
+	version                int
+}
+
+func dbStatusStateCases(t *testing.T, langs []domain.Lang) {
+	for _, tc := range []dbStatusCase{
 		{"clean database", "", false, false, domain.StateLabelNotSet, "", "", 0},
 		{"migrated with label", "", true, true, domain.StateOK, "TEST", "TEST", 3},
 		{"mismatch", "UPDATE ticket.env_meta SET label = 'PROD'", true, false, domain.StateMismatch, "PROD", "TEST", 3},
 		{"missing parameter", "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I RESET ticket.env_label', current_database()); END $$", true, false, domain.StateMissingParam, "TEST", "", 3},
 		{"missing row", "DELETE FROM ticket.env_meta", true, false, domain.StateMissingRow, "", "TEST", 3},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			owner, app, _ := testDB(t)
-			if tc.migrate {
-				migrateAndLabel(t, owner)
-			}
-			if tc.sql != "" {
-				if err := cliTestDBAdminExec(context.Background(), owner, tc.sql); err != nil {
-					t.Fatalf("%s: %v", tc.sql, err)
-				}
-			}
-			for _, lang := range langs {
-				assertStatus(t, owner, lang, tc.state, tc.tableLabel, tc.paramLabel, tc.version)
-				if tc.app {
-					assertStatus(t, app, lang, tc.state, tc.tableLabel, tc.paramLabel, tc.version)
-				}
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { dbStatusOneCase(t, tc, langs) })
+	}
+}
+
+func dbStatusOneCase(t *testing.T, tc dbStatusCase, langs []domain.Lang) {
+	owner, app, _ := testDB(t)
+	if tc.migrate {
+		migrateAndLabel(t, owner)
+	}
+	execStatusCaseSQL(t, owner, tc.sql)
+	for _, lang := range langs {
+		assertStatus(t, owner, lang, tc.state, tc.tableLabel, tc.paramLabel, tc.version)
+		if tc.app {
+			assertStatus(t, app, lang, tc.state, tc.tableLabel, tc.paramLabel, tc.version)
+		}
+	}
+}
+
+func execStatusCaseSQL(t *testing.T, owner, sql string) {
+	t.Helper()
+	if sql == "" {
+		return
+	}
+	if err := cliTestDBAdminExec(context.Background(), owner, sql); err != nil {
+		t.Fatalf("%s: %v", sql, err)
 	}
 }
 
