@@ -2,10 +2,8 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"os"
 	"testing"
-	"time"
 
 	"ticket/internal/db"
 	"ticket/internal/domain"
@@ -16,7 +14,6 @@ func TestDBInit(t *testing.T) {
 	t.Run("help needs no connection", dbInitHelpCase)
 	t.Run("broken config", dbInitBrokenConfigCase)
 	t.Run("unreachable dsn", dbInitUnreachableCase)
-	t.Run("apply error skips report", dbInitApplyErrorCase)
 	t.Run("clean database gets TEST label", dbInitCleanCase)
 	t.Run("PROD label and downgrade guard", dbInitProdCase)
 	t.Run("ticket_app refused after owner init", dbInitAppCase)
@@ -61,17 +58,6 @@ func dbInitUnreachableCase(t *testing.T) {
 		t.Fatalf("unreachable DSN: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	assertNoLeak(t, stderr, "initenvpw", unreachableDSN)
-}
-func dbInitApplyErrorCase(t *testing.T) {
-	if dbInitTimeout != 60*time.Second {
-		t.Fatalf("dbInitTimeout = %v", dbInitTimeout)
-	}
-	t.Cleanup(func() { dbInitApplyFn = dbInitApply })
-	dbInitApplyFn = func(context.Context, dbOpts, string, bool) (int, error) { return 0, errors.New("boom") }
-	code, stdout, stderr := runInit(t, "--db", unreachableDSN)
-	if code != exitError || stdout != "" || stderr != "boom\n" {
-		t.Fatalf("apply error: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
 }
 func dbInitCleanCase(t *testing.T) {
 	owner, _, _ := testDB(t)

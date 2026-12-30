@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	dbInitTimeout      = 60 * time.Second
 	dbInitEnvFlag      = "--env"
 	dbInitDefaultSetBy = "db init"
 	dbInitProdLabel    = "PROD"
@@ -24,8 +23,11 @@ const (
 
 var errInitProdRequiresEnv = errors.New("existing PROD label requires an explicit --env")
 
-// WHY: seam lets unit tests drive the apply-error branch of runDBInit without a database.
-var dbInitApplyFn = dbInitApply
+// WHY: package-level vars let tests shrink the apply timeout and fail the banner read without changing behaviour.
+var (
+	dbInitTimeout  = 60 * time.Second
+	dbInitBannerFn = bannerStatus
+)
 
 func runDBInit(ctx context.Context, opts dbOpts) int {
 	if dbInitHelp(opts.subargs) {
@@ -37,7 +39,7 @@ func runDBInit(ctx context.Context, opts dbOpts) int {
 		fmt.Fprintln(opts.stderr, domain.DBEnvInvalid(opts.lang, env))
 		return exitError
 	}
-	version, err := dbInitApplyFn(ctx, opts, env, explicit)
+	version, err := dbInitApply(ctx, opts, env, explicit)
 	if err != nil {
 		return dbInitFail(opts, err)
 	}
@@ -122,7 +124,7 @@ func dbInitFail(opts dbOpts, err error) int {
 
 // WHY: ALTER DATABASE ... SET reaches only sessions opened after the commit, so the banner reads the label on the pool opened by bannerStatus.
 func dbInitReport(ctx context.Context, opts dbOpts, env string, version int) int {
-	status, err := bannerStatus(ctx, opts)
+	status, err := dbInitBannerFn(ctx, opts)
 	if err != nil {
 		return dbFail(opts, err)
 	}
