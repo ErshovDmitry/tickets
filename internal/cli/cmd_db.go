@@ -29,7 +29,7 @@ type dbCommand struct {
 
 var dbCommands = map[string]dbCommand{
 	"ping": {name: "ping", run: runDBPing}, "status": {name: "status", run: runDBUnimplemented},
-	"migrate": {name: "migrate", run: runDBUnimplemented}, "init": {name: "init", run: runDBUnimplemented},
+	"migrate": {name: "migrate", run: runDBMigrate}, "init": {name: "init", run: runDBUnimplemented},
 }
 
 func runDBMode(cmd, subcmd string, subargs []string, f dbCLIFlags, file *db.FileConfig, env map[string]string, lang domain.Lang, stdout, stderr io.Writer) int {

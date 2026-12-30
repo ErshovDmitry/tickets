@@ -120,7 +120,7 @@ func TestDBCLI_SubcommandSelection(t *testing.T) {
 		expectRun(t, tc.args, map[string]string{"TICKET_LANG": string(tc.lang)}, tc.code, stream, tc.want+"\n")
 	}
 	notImpl := domain.DBModeNotImplemented(en) + "\n"
-	for _, sub := range []string{"status", "migrate", "init"} {
+	for _, sub := range []string{"status", "init"} {
 		expectRun(t, []string{"db", sub}, map[string]string{"TICKET_LANG": "en"}, 1, "stderr", notImpl)
 	}
 }
