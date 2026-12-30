@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"net"
 	"runtime"
 	"strings"
@@ -16,21 +17,30 @@ func TestDBMigrate(t *testing.T) {
 	}
 	dbMigrateFailureCases(t)
 	dbMigrateDBCases(t)
+	t.Cleanup(func() { dbMigrateTimeout = 60 * time.Second })
+	dbMigrateTimeout = 300 * time.Millisecond
 	t.Run("timeout bounds hanging connect", func(t *testing.T) {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatalf("listen: %v", err)
 		}
 		t.Cleanup(func() { _ = ln.Close() })
-		t.Cleanup(func() { dbMigrateTimeout = 60 * time.Second })
-		dbMigrateTimeout = 150 * time.Millisecond
-		start := time.Now()
-		dsn := "postgres://ticket_owner@" + ln.Addr().String() + "/tickets?sslmode=disable"
-		code, _, stderr := runDBCapture([]string{"db", "migrate", "--db", dsn}, enEnv())
-		if elapsed := time.Since(start); code != 1 || stderr == "" || elapsed > 2*time.Second {
-			t.Fatalf("code=%d elapsed=%v stderr=%q", code, elapsed, stderr)
-		}
+		assertMigrateTimesOut(t, "postgres://ticket_owner@"+ln.Addr().String()+"/tickets?sslmode=disable")
 	})
+	t.Run("timeout bounds hanging migrate", func(t *testing.T) {
+		ownerDSN, _, _ := testDB(t)
+		cliTestDBHoldMigrateLock(t, ownerDSN)
+		assertMigrateTimesOut(t, ownerDSN)
+	})
+}
+
+func assertMigrateTimesOut(t *testing.T, dsn string) {
+	t.Helper()
+	start := time.Now()
+	code, _, stderr := runDBCapture([]string{"db", "migrate", "--db", dsn}, enEnv())
+	if elapsed := time.Since(start); code != 1 || stderr == "" || elapsed > 2*time.Second {
+		t.Fatalf("code=%d elapsed=%v stderr=%q", code, elapsed, stderr)
+	}
 }
 
 func enEnv() map[string]string { return map[string]string{"TICKET_LANG": "en"} }
@@ -88,24 +98,24 @@ func dbMigrateFailureCases(t *testing.T) {
 func dbMigrateDBCases(t *testing.T) {
 	en := domain.LangEN
 	want := domain.DBSchemaVersion(en, 3) + "\n"
+	noConns := "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()) THEN RAISE EXCEPTION 'connection remains'; END IF; END $$"
 	t.Run("success owner dsn and idempotent repeat", func(t *testing.T) {
-		ownerDSN, _ := testDB(t)
+		ownerDSN, _, _ := testDB(t)
 		for i := 0; i < 2; i++ {
 			assertNoLeak(t, runMigrate(t, []string{"db", "migrate", "--db", ownerDSN}, enEnv(), 0, want, ""), ownerDSN)
 		}
-		cliTestDBExpectNoConns(t, ownerDSN)
+		if err := cliTestDBAdminExec(context.Background(), ownerDSN, noConns); err != nil {
+			t.Fatalf("connections remain after run: %v", err)
+		}
 	})
-	t.Run("leading db flag works", func(t *testing.T) {
-		ownerDSN, _ := testDB(t)
+	t.Run("leading db flag and config after subcommand work", func(t *testing.T) {
+		ownerDSN, _, _ := testDB(t)
 		runMigrate(t, []string{"--db", ownerDSN, "db", "migrate"}, enEnv(), 0, want, "")
-	})
-	t.Run("config after subcommand works", func(t *testing.T) {
-		ownerDSN, _ := testDB(t)
 		cfg := writeConfig(t, `{"db":"`+ownerDSN+`"}`, 0o600)
 		assertNoLeak(t, runMigrate(t, []string{"db", "migrate", "--config", cfg}, enEnv(), 0, want, ""), ownerDSN)
 	})
 	t.Run("ticket_app refused after owner migrate", func(t *testing.T) {
-		ownerDSN, appDSN := testDB(t)
+		ownerDSN, appDSN, _ := testDB(t)
 		runMigrate(t, []string{"db", "migrate", "--db", ownerDSN}, enEnv(), 0, want, "")
 		env := map[string]string{"TICKET_LANG": "en", "TICKETS_DB_PASSWORD": "apppw"}
 		stderr := runMigrate(t, []string{"db", "migrate", "--db", appDSN}, env, 1, "", domain.DBMigrateNeedsOwner(en)+"\n")

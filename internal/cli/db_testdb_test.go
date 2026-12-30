@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,21 +16,16 @@ import (
 )
 
 const (
-	cliTestDBAllowEnv = "TICKETS_TEST_DB_ALLOW"
-	cliTestDBDSNEnv   = "TICKETS_TEST_DB_DSN"
-	cliTestDBPrefix   = "tickets_test_"
-	cliTestDBAdminDB  = "postgres"
-	cliTestDBOwner    = "ticket_owner"
-	cliTestDBAppUser  = "ticket_app"
-	cliTestDBTimeout  = 10 * time.Second
+	cliTestDBAllowEnv, cliTestDBDSNEnv = "TICKETS_TEST_DB_ALLOW", "TICKETS_TEST_DB_DSN"
+	cliTestDBPrefix, cliTestDBAdminDB  = "tickets_test_", "postgres"
+	cliTestDBOwner, cliTestDBAppUser   = "ticket_owner", "ticket_app"
+	cliTestDBTimeout, cliTestDBLock    = 10 * time.Second, "SELECT pg_advisory_lock(hashtext('ticket:db:migrate'))"
 )
 
-var (
-	cliTestDBCounter atomic.Uint64
-	cliTestDBNameRe  = regexp.MustCompile(`^tickets_test_[a-z0-9_]+$`)
-)
+var cliTestDBCounter atomic.Uint64
+var cliTestDBNameRe = regexp.MustCompile(`^tickets_test_[a-z0-9_]+$`)
 
-func testDB(t *testing.T) (string, string) {
+func testDB(t *testing.T) (owner, app, admin string) {
 	t.Helper()
 	base := os.Getenv(cliTestDBDSNEnv)
 	if os.Getenv(cliTestDBAllowEnv) != "1" || base == "" {
@@ -42,33 +36,35 @@ func testDB(t *testing.T) (string, string) {
 		t.Fatalf("test db: %s: %v", cliTestDBDSNEnv, err)
 	}
 	name := fmt.Sprintf("%s%d_%d", cliTestDBPrefix, os.Getpid(), cliTestDBCounter.Add(1))
-	if err := cliTestDBAdminExec(context.Background(), parsed, "CREATE DATABASE "+name+" OWNER "+cliTestDBOwner); err != nil {
+	owner, app, admin = cliTestDBDSN(parsed, name, parsed.User), cliTestDBDSN(parsed, name, url.User(cliTestDBAppUser)), cliTestDBDSN(parsed, cliTestDBAdminDB, parsed.User)
+	if err := cliTestDBAdminExec(context.Background(), admin, "CREATE DATABASE "+name+" OWNER "+cliTestDBOwner); err != nil {
 		t.Fatalf("test db: create %s: %s", name, db.MaskError(err, db.DSNPassword(base)))
 	}
-	t.Cleanup(func() { cliTestDBDrop(t, parsed, name) })
-	return cliTestDBDSN(parsed, name, parsed.User), cliTestDBDSN(parsed, name, url.User(cliTestDBAppUser))
+	t.Cleanup(func() {
+		if !cliTestDBNameRe.MatchString(name) {
+			t.Fatalf("test db cleanup refused: %q", name)
+		}
+		if err := cliTestDBAdminExec(context.Background(), admin, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+			t.Errorf("test db cleanup %s: %s", name, db.MaskError(err, db.DSNPassword(admin)))
+		}
+	})
+	return owner, app, admin
 }
 
 func cliTestDBParseDSN(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Opaque != "" || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+	if err != nil || u.Opaque != "" || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.User == nil || u.User.Username() == "" {
 		return nil, db.ErrDSNInvalid
 	}
-	if u.User == nil || u.User.Username() == "" || !cliTestLoopback(u.Hostname()) {
+	if host := u.Hostname(); host != "127.0.0.1" && host != "::1" && host != "localhost" {
 		return nil, db.ErrDSNInvalid
 	}
 	return u, nil
 }
 
-func cliTestLoopback(host string) bool {
-	return host == "127.0.0.1" || host == "::1" || host == "localhost"
-}
-
 func cliTestDBDSN(u *url.URL, name string, user *url.Userinfo) string {
 	clone := *u
-	clone.User = user
-	clone.Path = "/" + name
-	clone.RawPath = ""
+	clone.User, clone.Path, clone.RawPath = user, "/"+name, ""
 	q := clone.Query()
 	if q.Get("sslmode") == "" && !q.Has("ssl") {
 		q.Set("sslmode", "disable")
@@ -77,53 +73,49 @@ func cliTestDBDSN(u *url.URL, name string, user *url.Userinfo) string {
 	return clone.String()
 }
 
-func cliTestDBValidName(name string) error {
-	if !strings.HasPrefix(name, cliTestDBPrefix) || !cliTestDBNameRe.MatchString(name) {
-		return fmt.Errorf("test db name %q is not a %s* identifier", name, cliTestDBPrefix)
-	}
-	return nil
-}
-
-func cliTestDBDrop(t *testing.T, u *url.URL, name string) {
-	t.Helper()
-	if err := cliTestDBValidName(name); err != nil {
-		t.Fatalf("test db cleanup refused: %v", err)
-	}
-	if err := cliTestDBAdminExec(context.Background(), u, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
-		t.Errorf("test db cleanup %s: %s", name, db.MaskError(err, db.DSNPassword(u.String())))
-	}
-}
-
-func cliTestDBExpectNoConns(t *testing.T, dsn string) {
+func cliTestDBAssertPassword(t *testing.T, label, dsn, want string) {
 	t.Helper()
 	u, err := cliTestDBParseDSN(dsn)
-	if err != nil || cliTestDBValidName(strings.TrimPrefix(u.Path, "/")) != nil {
-		t.Fatalf("test db: unexpected DSN: %v", err)
+	if err != nil {
+		t.Fatalf("%s DSN: %v", label, err)
 	}
-	name := strings.TrimPrefix(u.Path, "/")
-	sql := "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = '" + name + "' AND pid <> pg_backend_pid()) THEN RAISE EXCEPTION 'connection remains'; END IF; END $$"
-	if err := cliTestDBAdminExec(context.Background(), u, sql); err != nil {
-		t.Fatalf("test db: connections to %s remain after run: %s", name, db.MaskError(err, db.DSNPassword(dsn)))
+	if got, has := u.User.Password(); got != want || has != (want != "") {
+		t.Fatalf("%s DSN password = %q (set=%v), want %q", label, got, has, want)
 	}
 }
 
 func TestCliTestDBDSNUserinfo(t *testing.T) {
 	pw := "ownerpw"
 	u, _ := url.Parse("postgres://ticket_owner:" + pw + "@127.0.0.1:55432/tickets?sslmode=disable")
-	owner, _ := url.Parse(cliTestDBDSN(u, cliTestDBPrefix+"x", u.User))
-	app, _ := url.Parse(cliTestDBDSN(u, cliTestDBPrefix+"x", url.User(cliTestDBAppUser)))
-	if got, _ := owner.User.Password(); got != pw {
-		t.Fatalf("owner password = %q", got)
-	}
-	if _, ok := app.User.Password(); ok {
-		t.Fatalf("app DSN carries a password: %s", app)
-	}
+	cliTestDBAssertPassword(t, "owner", cliTestDBDSN(u, cliTestDBPrefix+"x", u.User), pw)
+	cliTestDBAssertPassword(t, "app", cliTestDBDSN(u, cliTestDBPrefix+"x", url.User(cliTestDBAppUser)), "")
+	t.Run("testDB keeps base password in owner and admin DSN", func(t *testing.T) {
+		t.Setenv(cliTestDBDSNEnv, "postgres://"+cliTestDBOwner+":"+pw+"@127.0.0.1:55432/"+cliTestDBAdminDB+"?sslmode=disable")
+		ownerDSN, appDSN, adminDSN := testDB(t)
+		cliTestDBAssertPassword(t, "owner", ownerDSN, pw)
+		cliTestDBAssertPassword(t, "app", appDSN, "")
+		cliTestDBAssertPassword(t, "admin", adminDSN, pw)
+	})
 }
 
-func cliTestDBAdminExec(ctx context.Context, u *url.URL, sql string) error {
+func cliTestDBHoldMigrateLock(t *testing.T, dsn string) {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), dsn)
+	if err != nil {
+		t.Fatalf("test db: lock connect: %v", err)
+	}
+	if _, err := conn.Exec(context.Background(), cliTestDBLock); err != nil {
+		t.Fatalf("test db: lock: %v", err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); time.Sleep(3 * time.Second); _ = conn.Close(context.Background()) }()
+	t.Cleanup(func() { <-done })
+}
+
+func cliTestDBAdminExec(ctx context.Context, dsn, sql string) error {
 	cctx, cancel := context.WithTimeout(ctx, cliTestDBTimeout)
 	defer cancel()
-	conn, err := pgx.Connect(cctx, cliTestDBDSN(u, cliTestDBAdminDB, u.User))
+	conn, err := pgx.Connect(cctx, dsn)
 	if err != nil {
 		return err
 	}
