@@ -32,7 +32,7 @@ type dbCommand struct {
 
 var dbCommands = map[string]dbCommand{
 	"ping": {name: "ping", run: runDBPing}, "status": {name: "status", run: runDBStatus},
-	"migrate": {name: "migrate", run: runDBMigrate}, "init": {name: "init", run: runDBUnimplemented},
+	"migrate": {name: "migrate", run: runDBMigrate}, "init": {name: "init", run: runDBInit},
 }
 
 func dbReadTimeout(cfg db.Config) time.Duration {
@@ -80,9 +80,4 @@ func runDBMode(cmd, subcmd string, subargs []string, f dbCLIFlags, file *db.File
 	ctx := context.Background()
 	opts := dbOpts{cfg: cfg, env: env, file: file, flags: f, lang: lang, subargs: subargs, stdout: stdout, stderr: stderr}
 	return entry.run(ctx, opts)
-}
-
-func runDBUnimplemented(_ context.Context, opts dbOpts) int {
-	fmt.Fprintln(opts.stderr, domain.DBModeNotImplemented(opts.lang))
-	return exitError
 }
