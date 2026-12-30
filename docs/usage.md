@@ -406,9 +406,9 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
   ticket db status
       mode D: print the environment label state and the schema version (exit 0 in every label state, including "label not set"; the banner goes to stderr)
   ticket db migrate
-      mode D: apply database schema changes (idempotent) and print the schema version; needs an explicit owner DSN (ticket_owner); never changes the label
+      mode D: apply database schema changes (idempotent) and print the schema version; needs an owner-role DSN (the role ticket_owner or a member of it) from --db, key "db" in --config <path> or $TICKETS_DB_URL — the default ticket_app is not an owner; never changes the label
   ticket db init [--env PROD|TEST]
-      mode D: apply database schema changes and write the environment label (default TEST); an existing PROD label without an explicit --env is refused (exit 1)
+      mode D: apply database schema changes and write the environment label (default TEST); needs the same owner-role DSN as db migrate; an existing PROD label without an explicit --env is refused (exit 1)
       --db/--config/--as are accepted before the command and after the subcommand; --env belongs to init only
 
 Global flag (before the command, every command):
@@ -422,7 +422,7 @@ Global flag (before the command, every command):
 Database mode (mode D, part 1): `ticket db …`, or a store command with a DSN (--db <dsn>, key "db" in --config <path>, $TICKETS_DB_URL), switches to PostgreSQL; commands outside the store surface (version, help, update-check, projects, stores, init, comment --schema) never switch.
 In mode D no ticket files are opened, written or locked; a store command answers "mode D: command not yet implemented (part 2)" and exits 1.
 DSN (first match wins): --db <dsn> → key "db" in --config <path> → $TICKETS_DB_URL → default postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable; a password inside --db is refused — use $TICKETS_DB_PASSWORD, $PGPASSWORD or key "db_password" in a 0600 --config file; loopback accepts sslmode=disable, any network host requires sslmode=verify-full.
---as <login> (flag → key "as" in --config → $TICKETS_AS) names the principal of the data commands; the db commands of part 1 do not need it.
+--as <login>: in part 1 only db init uses it — as the audit field set_by of the environment label (the flag value, or "db init" without the flag); key "as" in --config <path> and $TICKETS_AS do not affect db init; the principal of the data commands comes with part 2+.
 db command exit codes: 0 — success (db status is 0 in every label state); 1 — configuration, connection, owner-DSN or label error, unknown subcommand, and every store command in mode D.
 
 Tickets dir discovery (first match wins): -C/--tickets-dir → $TICKETS_DIR → upward scan for tickets/ from the current directory → the project registry (os.UserConfigDir()/ticket/ticket.json). Exception: init uses <cwd>/tickets without an upward scan.
@@ -451,7 +451,8 @@ ticket db init --env PROD                         # schema changes + label (--en
 - In mode D no ticket files are opened, written or locked, and no tickets directory is needed.
 - DSN, first match wins: `--db <dsn>` → key `db` in `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`.
 - A password inside `--db` is refused: use `TICKETS_DB_PASSWORD`, `PGPASSWORD` or key `db_password` in a `0600` `--config` file. Loopback accepts `sslmode=disable`; any network host requires `sslmode=verify-full`.
-- `--db`, `--config` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` belongs to `db init` only. `db migrate` and `db init` need an explicit owner DSN (`ticket_owner`); `db ping` and `db status` do not need a principal.
+- `--db`, `--config` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` belongs to `db init` only. `db migrate` and `db init` need an owner-role DSN — the role `ticket_owner` or a member of it — from `--db`, key `db` in `--config <path>` or `TICKETS_DB_URL`; the default `ticket_app` is not an owner. `db ping` and `db status` need neither.
+- In part 1 only `db init` uses `--as` — as the audit field `set_by` of the environment label (the flag value, or `db init` without the flag); key `as` in `--config <path>` and `TICKETS_AS` do not affect `db init`; the principal of the data commands comes with part 2+.
 - Exit codes: `0` — success (`db status` is `0` in every label state, including "label not set"); `1` — configuration, connection, owner-DSN or label error, unknown subcommand, and every store command in mode D.
 
 ## Global flags
