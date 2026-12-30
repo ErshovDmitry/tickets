@@ -401,6 +401,15 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       and the legacy directory becomes <config>/ticket/backups/legacy-tickets-<ts> in one rename (a verified copy plus delete only when the rename reports a cross-device move);
       a same-named file with different bytes in the target store aborts the whole run before anything is written (exit 1, the legacy store untouched); identical bytes count as already migrated;
       -C/--tickets-dir and $TICKETS_DIR are ignored: the source and the target are the global locations; nothing to migrate is exit 0 and a repeated run is a no-op
+  ticket db ping
+      mode D: check the database connection; prints the connection result to stdout and the environment banner to stderr (exit 0)
+  ticket db status
+      mode D: print the environment label state and the schema version (exit 0 in every label state, including "label not set"; the banner goes to stderr)
+  ticket db migrate
+      mode D: apply database schema changes (idempotent) and print the schema version; needs an explicit owner DSN (ticket_owner); never changes the label
+  ticket db init [--env PROD|TEST]
+      mode D: apply database schema changes and write the environment label (default TEST); an existing PROD label without an explicit --env is refused (exit 1)
+      --db/--config/--as are accepted before the command and after the subcommand; --env belongs to init only
 
 Global flag (before the command, every command):
   -C <path>, --tickets-dir <path>
@@ -409,6 +418,12 @@ Global flag (before the command, every command):
       debug log to stderr; TICKET_LOG=<path> also enables logging and sends the records to that file (the file wins over the flag);
       accepted only BEFORE the command name; after help/version it is ignored; the glued form --verbose=x is not recognised;
       stdout is never used for log records; init ignores --verbose (no logger is built for init)
+
+Database mode (mode D, part 1): `ticket db …`, or a store command with a DSN (--db <dsn>, key "db" in --config <path>, $TICKETS_DB_URL), switches to PostgreSQL; commands outside the store surface (version, help, update-check, projects, stores, init, comment --schema) never switch.
+In mode D no ticket files are opened, written or locked; a store command answers "mode D: command not yet implemented (part 2)" and exits 1.
+DSN (first match wins): --db <dsn> → key "db" in --config <path> → $TICKETS_DB_URL → default postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable; a password inside --db is refused — use $TICKETS_DB_PASSWORD, $PGPASSWORD or key "db_password" in a 0600 --config file; loopback accepts sslmode=disable, any network host requires sslmode=verify-full.
+--as <login> (flag → key "as" in --config → $TICKETS_AS) names the principal of the data commands; the db commands of part 1 do not need it.
+db command exit codes: 0 — success (db status is 0 in every label state); 1 — configuration, connection, owner-DSN or label error, unknown subcommand, and every store command in mode D.
 
 Tickets dir discovery (first match wins): -C/--tickets-dir → $TICKETS_DIR → upward scan for tickets/ from the current directory → the project registry (os.UserConfigDir()/ticket/ticket.json). Exception: init uses <cwd>/tickets without an upward scan.
 
@@ -420,6 +435,24 @@ Statuses: open — new; wip — in progress; done — fixed; closed — rejected
 Types: BUG — breakage; OPS — incident/maintenance; TD — tech debt; ENH — enhancement.
 Secrets (passwords, tokens, keys) must NOT be written into tickets.
 ```
+
+## Database mode (part 1)
+
+`ticket db …` switches the CLI to PostgreSQL (mode D). Part 1 implements four subcommands; the ticket data commands under mode D are NOT implemented yet — they answer `ticket: db: mode D: command not yet implemented (part 2)` and exit 1.
+
+```bash
+ticket db ping                                    # connection check, banner to stderr
+ticket db status                                  # label state + schema version
+ticket db migrate --db postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable
+ticket db init --env PROD                         # schema changes + label (--env TEST by default)
+```
+
+- Mode D is switched on by `ticket db …` or by a store command that carries a DSN (`--db <dsn>`, key `db` in `--config <path>`, `TICKETS_DB_URL`); `version`, `help`, `update-check`, `projects`, `stores`, `init` and `comment --schema` never switch.
+- In mode D no ticket files are opened, written or locked, and no tickets directory is needed.
+- DSN, first match wins: `--db <dsn>` → key `db` in `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`.
+- A password inside `--db` is refused: use `TICKETS_DB_PASSWORD`, `PGPASSWORD` or key `db_password` in a `0600` `--config` file. Loopback accepts `sslmode=disable`; any network host requires `sslmode=verify-full`.
+- `--db`, `--config` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` belongs to `db init` only. `db migrate` and `db init` need an explicit owner DSN (`ticket_owner`); `db ping` and `db status` do not need a principal.
+- Exit codes: `0` — success (`db status` is `0` in every label state, including "label not set"); `1` — configuration, connection, owner-DSN or label error, unknown subcommand, and every store command in mode D.
 
 ## Global flags
 
