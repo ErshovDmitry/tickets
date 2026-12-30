@@ -17,7 +17,7 @@ var labelStates = map[EnvStatus]LabelState{
 }
 
 func TestLabelValid(t *testing.T) {
-	for in, want := range map[string]bool{"PROD": true, "TEST": true, "prod": false, " prod ": false, "PRODUCTION": false, "": false} {
+	for in, want := range map[string]bool{"PROD": true, "TEST": true, "prod": false, " prod ": false, " PROD ": false, "TEST ": false, "Prod": false, "PRODUCTION": false, "": false} {
 		if ValidLabel(in) != want {
 			t.Fatalf("ValidLabel(%q)=%v, want %v", in, !want, want)
 		}
@@ -42,7 +42,7 @@ func TestReadEnvLabel(t *testing.T) {
 	if err != nil || st != (EnvStatus{}) {
 		t.Fatalf("clean db status=%+v err=%v, want empty", st, err)
 	}
-	requireUsableTx(t, ctx, tx)
+	requireSettingValue(t, ctx, tx, "1::text", "1")
 	requireWritable(t, ctx, tx, LabelAllMissing)
 	if v, err := CurrentVersion(ctx, d); err != nil || v != 0 {
 		t.Fatalf("CurrentVersion=%d err=%v, want 0", v, err)
@@ -64,6 +64,7 @@ func TestWriteEnvLabel(t *testing.T) {
 	requireLabel(t, ctx, fresh, labelProd)
 	requireEq(t, queryInt(t, ctx, fresh.Pool(), "SELECT count(*) FROM ticket.env_meta"), int64(1), "env_meta rows")
 	writeLabelTx(t, ctx, d.Pool(), "prod", ErrLabelInvalid)
+	requireLabel(t, ctx, fresh, labelProd)
 }
 
 func TestCheckWritable(t *testing.T) {
@@ -74,11 +75,13 @@ func TestCheckWritable(t *testing.T) {
 	}
 	readEnvLabelFn = ReadEnvLabel
 	for _, want := range []LabelState{LabelAllMissing, LabelMissingParam, LabelMissingRow, LabelMismatch, LabelOK} {
-		d, ctx := stateDB(t, want)
-		tx := beginTx(t, ctx, d.Pool(), "check writable")
-		requireState(t, ctx, tx, want)
-		requireWritable(t, ctx, tx, want)
-		rollbackQuietly(ctx, tx)
+		func() {
+			d, ctx := stateDB(t, want)
+			tx := beginTx(t, ctx, d.Pool(), "check writable")
+			defer rollbackQuietly(ctx, tx)
+			requireState(t, ctx, tx, want)
+			requireWritable(t, ctx, tx, want)
+		}()
 	}
 }
 
@@ -112,14 +115,6 @@ func requireState(t *testing.T, ctx context.Context, q Queryer, want LabelState)
 	}
 }
 
-func requireUsableTx(t *testing.T, ctx context.Context, tx pgx.Tx) {
-	t.Helper()
-	var one int
-	if err := tx.QueryRow(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
-		t.Fatalf("transaction unusable after read: %v", err)
-	}
-}
-
 func scanString(t *testing.T, ctx context.Context, q Queryer, sql string) string {
 	t.Helper()
 	var s string
@@ -140,8 +135,10 @@ func writeLabelTx(t *testing.T, ctx context.Context, c dbConn, label string, wan
 	if err := WriteEnvLabel(ctx, tx, label, name, "test"); !errors.Is(err, want) {
 		t.Fatalf("WriteEnvLabel(%q)=%v, want %v", label, err, want)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatalf("commit label: %v", err)
+	if want == nil {
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("commit label: %v", err)
+		}
 	}
 }
 
