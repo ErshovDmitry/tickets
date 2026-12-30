@@ -1,9 +1,9 @@
 ---
 name: ticket-cli
-version: "1.48"
-verified_on: "2026-12-28"
+version: "1.49"
+verified_on: "2026-12-31"
 created: 2026-09-04
-modified: 2026-12-28
+modified: 2026-12-31
 type: guide
 tags: [ticket, tickets, t-nnnn, cli, task-tracker, dogfooding, index, watch]
 description: "Workflow for the `ticket` CLI — file-based task tracker (tickets are plain `T-NNNN-<status>.md` files, no DB). Keywords: ticket, tickets, T-NNNN, CLI task tracker, dogfooding, index, watch, ticket new/list/show/search/set/edit/comment/section set/archive/recover/delete/normalize/projects/stores, projects add, projects edit, projects remove, registry audit, project registry, проекты, реестр проектов, аудит реестра. PROACTIVELY activate for: (1) any ticket CRUD via the `ticket` binary, (2) working on a ticket T-NNNN, (3) closing/archiving tickets, (4) resolving a crash pair (two files, ambiguous number) with `ticket recover`, (5) editing ticket metadata with `ticket edit`, (6) appending working notes with `ticket comment` or replacing a section body with `ticket section set`."
@@ -69,6 +69,16 @@ Two flags are global, and both are accepted ONLY before the command name: a flag
 `--verbose` enables the debug log; `TICKET_LOG=<path>` sends the records to that file instead — the file wins over the flag. Log records NEVER reach stdout: stdout stays pure command output.
 
 Record format, destinations, failure behaviour and the complete event list are owned by `docs/configuration.md` (`## Debug log (--verbose / TICKET_LOG)`) — this skill cross-references them and does not repeat them.
+
+### Database mode (part 1)
+
+`ticket db ping|status|migrate|init` switches the CLI to PostgreSQL (mode D). Mode D is also switched on by a store command that carries a DSN — `--db <dsn>`, key `db` in `--config <path>` or `TICKETS_DB_URL`; `version`, `help`, `update-check`, `projects`, `stores`, `init` and `comment --schema` never switch. In mode D no ticket files are opened, written or locked and no tickets directory is needed; the store commands are NOT implemented yet in part 1 — they exit 1 with `mode D: command not yet implemented (part 2)`.
+
+DSN, first match wins: `--db <dsn>` → key `db` in `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`. A password inside `--db` is refused — use `TICKETS_DB_PASSWORD`, `PGPASSWORD` or key `db_password` in a `0600` `--config` file. `--db`, `--config` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` belongs to `db init` only.
+
+`db migrate` and `db init` need an explicit owner DSN (`ticket_owner`); `db init` also writes the environment label (default `TEST`) and refuses an existing `PROD` label without an explicit `--env`. `db ping` and `db status` need no principal, and `db status` prints the label state first and exits 0 in every label state. Exit codes: `0` success; `1` configuration, connection, owner-DSN or label error, unknown subcommand, and every store command in mode D.
+
+The full help text is not duplicated here: the RU fence is `reference.md`, the EN fence is `docs/usage.md`.
 
 ### `init`
 
@@ -489,3 +499,4 @@ Tickets directory layout: `tickets/` (main) + `tickets/archive/` (closed) + `tic
 | 2026-12-24 | T-0018: `normalize` exited 0 even when the incomplete-meta guard skipped a ticket | Documented exit 1 after the whole batch (also with `--dry-run`) when a ticket is skipped for incomplete metadata, while bash-era skips and parse warnings alone stay exit 0; `reference.md` fence re-synced with `usage.ru.txt` (bumped to 1.28); verified against local build `./cmd/ticket` | 1.46 |
 | 2026-12-24 | T-0020: the skill described plain `show` as printing the file byte for byte, which is no longer true — text output now escapes control characters | Documented the escaping (C0 except LF/TAB and DEL as `\xNN`, C1 and bidi/zero-width format runes as `\uNNNN`, invalid UTF-8 byte by byte) for plain, `--section`, `list`, `search`, help and stderr, and stated that `--json` output is unchanged; `reference.md` fence re-synced with `usage.ru.txt` (bumped to 1.29); verified against local build `./cmd/ticket` | 1.47 |
 | 2026-12-28 | T-0044 (MVP-01, 05h): the `search` section still described the old direct-scan substring search over `meta`, and `ticket index` was undocumented | Rewrote the `search` section (index-backed start of a Unicode word, AND over seven sections including `other`, JSON `where` instead of `location`, automatic index reconcile/write and fallback to a direct scan, warnings without an exit-code change), added the `ticket index` section (rebuild/status/dump/watch, read-only store and fail-closed permissions, no-write `status`/`dump`, watch 60 s rescan/overflow/stderr/Ctrl+C, unreadable sources and the 10 000-ticket scale warning) with links to `docs/usage.md` and `reference.md`; added `index`/`watch` to `tags` and the `Keywords:` line; verified the build `ticket version 2.4.0-27-g5267c8f` from the clean tree at `5267c8ff5376396248b66e994836502d25bf676b` — the `reference.md` fence equals `TICKET_LANG=ru ticket help` with the version line replaced by `ticket version <ver>` (`diff` exit 0), and the EN help equals `usage.en.txt`; installed binary rebuilt from the same SHA and installed copies synced byte-for-byte | 1.48 |
+| 2026-12-31 | T-0048 (MVP-02 part 1, w05b/w05c): the `ticket db` part 1 commands, mode D and the DSN rules were undocumented | Added the "Database mode (part 1)" section (four `db` subcommands, what switches mode D on, no ticket files in mode D, DSN priority and default, password never in `--db`, owner DSN for `migrate`/`init`, the `--env` label flag, exit codes 0/1) with links to `reference.md` and `docs/usage.md`; `reference.md` fence re-synced with `internal/cli/templates/usage.ru.txt` (bumped to 1.31); verified against a local build of this branch at commit `7917a06` (`ticket version 2.5.0-21-g7917a06`): `TICKET_LANG=ru ticket help` equals the `reference.md` fence with the version line replaced by the `ticket version <ver>` placeholder (`diff` exit 0) and the EN help equals `usage.en.txt`; the installed copy and `~/bin/ticket` are NOT touched by this PR — they are synced after the merge | 1.49 |
