@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	cliTestDBAllowEnv, cliTestDBDSNEnv = "TICKETS_TEST_DB_ALLOW", "TICKETS_TEST_DB_DSN"
-	cliTestDBPrefix, cliTestDBAdminDB  = "tickets_test_", "postgres"
-	cliTestDBOwner, cliTestDBAppUser   = "ticket_owner", "ticket_app"
-	cliTestDBTimeout, cliTestDBLock    = 10 * time.Second, "SELECT pg_advisory_lock(hashtext('ticket:db:migrate'))"
+	cliTestDBAllowEnv, cliTestDBDSNEnv                    = "TICKETS_TEST_DB_ALLOW", "TICKETS_TEST_DB_DSN"
+	cliTestDBPrefix, cliTestDBAdminDB                     = "tickets_test_", "postgres"
+	cliTestDBOwner, cliTestDBAppUser                      = "ticket_owner", "ticket_app"
+	cliTestDBScheme, cliTestDBFixturePW, cliTestDBSSLMode = "postgres", "ownerpw", "require"
+	cliTestDBTimeout, cliTestDBLock                       = 10 * time.Second, "SELECT pg_advisory_lock(hashtext('ticket:db:migrate'))"
 )
 
 var cliTestDBCounter atomic.Uint64
@@ -36,7 +37,7 @@ func testDB(t *testing.T) (owner, app, admin string) {
 		t.Fatalf("test db: %s: %v", cliTestDBDSNEnv, err)
 	}
 	name := fmt.Sprintf("%s%d_%d", cliTestDBPrefix, os.Getpid(), cliTestDBCounter.Add(1))
-	owner, app, admin = cliTestDBDSN(parsed, name, parsed.User), cliTestDBDSN(parsed, name, url.User(cliTestDBAppUser)), cliTestDBDSN(parsed, cliTestDBAdminDB, parsed.User)
+	owner, app, admin = cliTestDBDSNs(parsed, name)
 	if err := cliTestDBAdminExec(context.Background(), admin, "CREATE DATABASE "+name+" OWNER "+cliTestDBOwner); err != nil {
 		t.Fatalf("test db: create %s: %s", name, db.MaskError(err, db.DSNPassword(base)))
 	}
@@ -62,49 +63,53 @@ func cliTestDBParseDSN(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func cliTestDBDSN(u *url.URL, name string, user *url.Userinfo) string {
-	clone := *u
-	clone.User, clone.Path, clone.RawPath = user, "/"+name, ""
-	q := clone.Query()
-	if q.Get("sslmode") == "" && !q.Has("ssl") {
-		q.Set("sslmode", "disable")
-		clone.RawQuery = q.Encode()
+func cliTestDBDSNs(base *url.URL, name string) (owner, app, admin string) {
+	build := func(dbName string, user *url.Userinfo) string {
+		clone := *base
+		clone.User, clone.Path, clone.RawPath = user, "/"+dbName, ""
+		q := clone.Query()
+		if q.Get("sslmode") == "" && !q.Has("ssl") {
+			q.Set("sslmode", "disable")
+			clone.RawQuery = q.Encode()
+		}
+		return clone.String()
 	}
-	return clone.String()
+	return build(name, base.User), build(name, url.User(cliTestDBAppUser)), build(cliTestDBAdminDB, base.User)
 }
 
-func cliTestDBAssertPassword(t *testing.T, label, dsn, want string) {
+func cliTestDBAssertDSN(t *testing.T, label, dsn, user, pw, sslmode string) {
 	t.Helper()
-	u, err := cliTestDBParseDSN(dsn)
-	if err != nil {
-		t.Fatalf("%s DSN: %v", label, err)
+	u, err := url.Parse(dsn)
+	if err != nil || u.User == nil {
+		t.Fatalf("%s DSN: parse failed (%v)", label, err)
 	}
-	if got, has := u.User.Password(); got != want || has != (want != "") {
-		t.Fatalf("%s DSN password = %q (set=%v), want %q", label, got, has, want)
+	if got, has := u.User.Password(); got != pw || has != (pw != "") || u.User.Username() != user || u.Query().Get("sslmode") != sslmode {
+		t.Fatalf("%s DSN = %q, want user=%q pw=%q sslmode=%q", label, dsn, user, pw, sslmode)
 	}
 }
 
 func TestCliTestDBDSNUserinfo(t *testing.T) {
-	pw := "ownerpw"
-	u, _ := url.Parse("postgres://ticket_owner:" + pw + "@127.0.0.1:55432/tickets?sslmode=disable")
-	cliTestDBAssertPassword(t, "owner", cliTestDBDSN(u, cliTestDBPrefix+"x", u.User), pw)
-	cliTestDBAssertPassword(t, "app", cliTestDBDSN(u, cliTestDBPrefix+"x", url.User(cliTestDBAppUser)), "")
-	t.Run("testDB keeps base password in owner and admin DSN", func(t *testing.T) {
-		t.Setenv(cliTestDBDSNEnv, "postgres://"+cliTestDBOwner+":"+pw+"@127.0.0.1:55432/"+cliTestDBAdminDB+"?sslmode=disable")
-		ownerDSN, appDSN, adminDSN := testDB(t)
-		cliTestDBAssertPassword(t, "owner", ownerDSN, pw)
-		cliTestDBAssertPassword(t, "app", appDSN, "")
-		cliTestDBAssertPassword(t, "admin", adminDSN, pw)
-	})
+	base := &url.URL{Scheme: cliTestDBScheme, User: url.UserPassword(cliTestDBOwner, cliTestDBFixturePW), RawQuery: "sslmode=" + cliTestDBSSLMode}
+	if u, err := url.Parse(os.Getenv(cliTestDBDSNEnv)); err == nil && u.Host != "" && u.Query().Get("sslmode") != "" {
+		base.Host, base.RawQuery = u.Host, u.RawQuery
+	}
+	sslmode := base.Query().Get("sslmode")
+	owner, app, admin := cliTestDBDSNs(base, cliTestDBPrefix+"x")
+	cliTestDBAssertDSN(t, "owner", owner, cliTestDBOwner, cliTestDBFixturePW, sslmode)
+	cliTestDBAssertDSN(t, "app", app, cliTestDBAppUser, "", sslmode)
+	cliTestDBAssertDSN(t, "admin", admin, cliTestDBOwner, cliTestDBFixturePW, sslmode)
 }
 
 func cliTestDBHoldMigrateLock(t *testing.T, dsn string) {
 	t.Helper()
-	conn, err := pgx.Connect(context.Background(), dsn)
+	ctx, cancel := context.WithTimeout(context.Background(), cliTestDBTimeout)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatalf("test db: lock connect: %v", err)
 	}
-	if _, err := conn.Exec(context.Background(), cliTestDBLock); err != nil {
+	if _, err := conn.Exec(ctx, cliTestDBLock); err != nil {
+		_ = conn.Close(context.Background())
 		t.Fatalf("test db: lock: %v", err)
 	}
 	done := make(chan struct{})
