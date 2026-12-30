@@ -59,7 +59,7 @@ func TestDBCLI_ConfigErrors(t *testing.T) {
 }
 func TestDBCLI_DBModeSkipsStore(t *testing.T) {
 	env := map[string]string{"TICKET_LANG": "en", "TICKETS_DB_URL": testDSN}
-	for _, args := range [][]string{{"db", "status"}, {"list"}, {"search"}} {
+	for _, args := range [][]string{{"list"}, {"search"}} {
 		work := t.TempDir()
 		t.Chdir(work)
 		expectRun(t, args, env, 1, "stderr", domain.DBModeNotImplemented(domain.LangEN)+"\n")
@@ -120,7 +120,7 @@ func TestDBCLI_SubcommandSelection(t *testing.T) {
 		expectRun(t, tc.args, map[string]string{"TICKET_LANG": string(tc.lang)}, tc.code, stream, tc.want+"\n")
 	}
 	notImpl := domain.DBModeNotImplemented(en) + "\n"
-	for _, sub := range []string{"status", "init"} {
+	for _, sub := range []string{"init"} {
 		expectRun(t, []string{"db", sub}, map[string]string{"TICKET_LANG": "en"}, 1, "stderr", notImpl)
 	}
 }

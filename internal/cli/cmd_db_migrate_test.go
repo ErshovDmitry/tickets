@@ -98,11 +98,12 @@ func dbMigrateFailureCases(t *testing.T) {
 func dbMigrateDBCases(t *testing.T) {
 	en := domain.LangEN
 	want := domain.DBSchemaVersion(en, 3) + "\n"
+	banner := domain.DBBanner(en, domain.StateLabelNotSet, "", "") + "\n"
 	noConns := "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()) THEN RAISE EXCEPTION 'connection remains'; END IF; END $$"
 	t.Run("success owner dsn and idempotent repeat", func(t *testing.T) {
 		ownerDSN, _, _ := testDB(t)
 		for i := 0; i < 2; i++ {
-			assertNoLeak(t, runMigrate(t, []string{"db", "migrate", "--db", ownerDSN}, enEnv(), 0, want, ""), ownerDSN)
+			assertNoLeak(t, runMigrate(t, []string{"db", "migrate", "--db", ownerDSN}, enEnv(), 0, want, banner), ownerDSN)
 		}
 		if err := cliTestDBAdminExec(context.Background(), ownerDSN, noConns); err != nil {
 			t.Fatalf("connections remain after run: %v", err)
@@ -110,13 +111,13 @@ func dbMigrateDBCases(t *testing.T) {
 	})
 	t.Run("leading db flag and config after subcommand work", func(t *testing.T) {
 		ownerDSN, _, _ := testDB(t)
-		runMigrate(t, []string{"--db", ownerDSN, "db", "migrate"}, enEnv(), 0, want, "")
+		runMigrate(t, []string{"--db", ownerDSN, "db", "migrate"}, enEnv(), 0, want, banner)
 		cfg := writeConfig(t, `{"db":"`+ownerDSN+`"}`, 0o600)
-		assertNoLeak(t, runMigrate(t, []string{"db", "migrate", "--config", cfg}, enEnv(), 0, want, ""), ownerDSN)
+		assertNoLeak(t, runMigrate(t, []string{"db", "migrate", "--config", cfg}, enEnv(), 0, want, banner), ownerDSN)
 	})
 	t.Run("ticket_app refused after owner migrate", func(t *testing.T) {
 		ownerDSN, appDSN, _ := testDB(t)
-		runMigrate(t, []string{"db", "migrate", "--db", ownerDSN}, enEnv(), 0, want, "")
+		runMigrate(t, []string{"db", "migrate", "--db", ownerDSN}, enEnv(), 0, want, banner)
 		env := map[string]string{"TICKET_LANG": "en", "TICKETS_DB_PASSWORD": "apppw"}
 		stderr := runMigrate(t, []string{"db", "migrate", "--db", appDSN}, env, 1, "", domain.DBMigrateNeedsOwner(en)+"\n")
 		assertNoLeak(t, stderr, appDSN, ownerDSN, "apppw")

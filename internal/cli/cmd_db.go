@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"ticket/internal/db"
 	"ticket/internal/domain"
 )
+
+const dbReadDefaultTimeout, dbReadMaxTimeout = 5 * time.Second, 10 * time.Second
 
 type dbOpts struct {
 	cfg     db.Config
@@ -28,8 +31,26 @@ type dbCommand struct {
 }
 
 var dbCommands = map[string]dbCommand{
-	"ping": {name: "ping", run: runDBPing}, "status": {name: "status", run: runDBUnimplemented},
+	"ping": {name: "ping", run: runDBPing}, "status": {name: "status", run: runDBStatus},
 	"migrate": {name: "migrate", run: runDBMigrate}, "init": {name: "init", run: runDBUnimplemented},
+}
+
+func dbReadTimeout(cfg db.Config) time.Duration {
+	if d := cfg.ConnectTimeout; d > 0 {
+		return min(d, dbReadMaxTimeout)
+	}
+	return dbReadDefaultTimeout
+}
+
+func dbHelpRequested(opts dbOpts) bool { return len(opts.subargs) > 0 && isHelpFlag(opts.subargs[0]) }
+
+func emitBanner(lang domain.Lang, stderr io.Writer, status db.EnvStatus) {
+	fmt.Fprintln(stderr, domain.DBBanner(lang, mapDBState(status.State()), status.TableLabel, status.ParamLabel))
+}
+
+func dbFail(opts dbOpts, err error) int {
+	fmt.Fprintln(opts.stderr, dbErrorText(opts.lang, err, dbSecrets(opts.cfg, opts.env, opts.file, opts.flags)...))
+	return exitError
 }
 
 func runDBMode(cmd, subcmd string, subargs []string, f dbCLIFlags, file *db.FileConfig, env map[string]string, lang domain.Lang, stdout, stderr io.Writer) int {
