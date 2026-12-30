@@ -39,21 +39,64 @@ func TestAcceptancePing(t *testing.T) {
 		t.Fatalf("app ping: %s", MaskError(err, DSNPassword(appDSN)))
 	}
 	requireUnreachableDSN(t)
+	requireBoundedPing(t, ownerDSN)
 }
+
+const (
+	acceptanceConnectTimeout = 2 * time.Second
+	acceptanceFailureBudget  = 5 * time.Second
+)
+
+// WHY: RFC 5737 TEST-NET-1 address never answers, so the connect attempt ends by timeout; a refused port would return instantly and leave ConnectTimeout unexercised.
+const acceptanceUnreachableAddr = "192.0.2.1:5432"
 
 func requireUnreachableDSN(t *testing.T) {
 	t.Helper()
-	dsn := "postgres://ticket_owner:" + acceptanceSecret + "@127.0.0.1:1/tickets?sslmode=disable"
+	dsn := "postgres://ticket_owner:" + acceptanceSecret + "@" + acceptanceUnreachableAddr + "/tickets?sslmode=disable"
+	pc, err := poolConfig(Config{DSN: dsn, ConnectTimeout: acceptanceConnectTimeout})
+	if err != nil {
+		t.Fatalf("pool config: %s", MaskError(err))
+	}
+	if pc.ConnConfig.ConnectTimeout != acceptanceConnectTimeout {
+		t.Fatalf("pool connect timeout=%v, want %v", pc.ConnConfig.ConnectTimeout, acceptanceConnectTimeout)
+	}
 	start := time.Now()
-	_, err := Open(context.Background(), Config{DSN: dsn, ConnectTimeout: 2 * time.Second})
+	_, err = Open(context.Background(), Config{DSN: dsn, ConnectTimeout: acceptanceConnectTimeout})
 	elapsed := time.Since(start)
+	t.Logf("unreachable DSN failed after %s", elapsed)
 	if err == nil {
 		t.Fatal("unreachable DSN must fail to open")
 	}
-	if elapsed > 5*time.Second {
-		t.Fatalf("unreachable DSN took %s, want an error within 5s", elapsed)
+	if elapsed > acceptanceFailureBudget {
+		t.Fatalf("unreachable DSN took %s, want an error within %s", elapsed, acceptanceFailureBudget)
 	}
 	requireNoSecretLeak(t, err)
+}
+
+func requireBoundedPing(t *testing.T, dsn string) {
+	t.Helper()
+	d, err := Open(context.Background(), Config{DSN: dsn, MaxConns: 1, ConnectTimeout: acceptanceConnectTimeout})
+	if err != nil {
+		t.Fatalf("open: %s", MaskError(err, DSNPassword(dsn)))
+	}
+	t.Cleanup(d.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), testDBTimeout)
+	defer cancel()
+	held, err := d.Pool().Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire: %s", MaskError(err, DSNPassword(dsn)))
+	}
+	defer held.Release()
+	start := time.Now()
+	err = d.Ping(context.Background())
+	elapsed := time.Since(start)
+	t.Logf("ping on exhausted pool failed after %s", elapsed)
+	if err == nil {
+		t.Fatal("ping on exhausted pool must fail")
+	}
+	if elapsed > acceptanceFailureBudget {
+		t.Fatalf("ping on exhausted pool took %s, want an error within %s", elapsed, acceptanceFailureBudget)
+	}
 }
 
 func requireNoSecretLeak(t *testing.T, err error) {
