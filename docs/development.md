@@ -217,6 +217,26 @@ The script runs entirely inside a temp sandbox — the repo and user data are un
 6. `TICKETS_DIR` environment override;
 7. parallel `new` ×5 — five unique sequential numbers via OS lock.
 
+## The `ticket-migrate` binary and migration signatures
+
+`ticket-migrate` is the second binary of the repository: it applies the built-in database migrations to an existing base (see [configuration.md](configuration.md)). It is built and tested like `ticket`:
+
+```bash
+go build ./cmd/ticket-migrate
+go test ./cmd/ticket-migrate
+```
+
+Every migration `internal/db/migrations/NNNN_name.sql` carries a detached armored signature `internal/db/migrations_sig/NNNN_name.sql.asc`, and both binaries refuse to apply migrations (`ticket db init`, `ticket-migrate`) when a signature is missing or does not verify against one of the embedded trusted keys in `internal/db/trusted_keys/`; the read-only `db ping` / `db status` and `--help` / `--version` do not verify signatures. The numbering must stay gap-free, and a signature without its migration fails the gate. The CI gate for all of that is `go test ./internal/db -run TestEmbeddedMigrationsSigned`; it reads only embedded files and needs no database stand.
+
+Signing a new migration: write the detached armored signature into `internal/db/migrations_sig/` under the same file name plus `.asc`, and verify it before committing:
+
+```bash
+gpg --detach-sign --armor --output internal/db/migrations_sig/NNNN_name.sql.asc internal/db/migrations/NNNN_name.sql
+gpg --verify internal/db/migrations_sig/NNNN_name.sql.asc internal/db/migrations/NNNN_name.sql
+```
+
+The signing key must be one of the embedded trusted keys; private keys and passphrases live outside the repository and are never committed or written into the documentation. `.gitattributes` pins `*.sql` and `*.asc` to `text eol=lf`, so a signature is always made over the LF bytes the binaries embed.
+
 ## PostgreSQL dev environment (MVP-02)
 
 Mode D (database mode, part 1) is developed against a local PostgreSQL 18 stand in `~/podman/pg_tickets/`. It is a development stand: never point `ticket db …` or the database tests at production data.

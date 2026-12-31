@@ -225,17 +225,17 @@ TICKET_LOCK_TIMEOUT=30s ticket new "Экспорт падает" -t BUG -p high
 
 ## Режим D (база данных)
 
-`ticket db …` переключает CLI на PostgreSQL. В части 1 реализованы четыре подкоманды — `ping`, `status`, `migrate`, `init`. Команды данных тикетов в режиме D не реализованы: они отвечают `ticket: db: режим D: команда ещё не реализована (часть 2)` и завершаются кодом 1.
+`ticket db …` переключает CLI на PostgreSQL. В части 1 реализованы три подкоманды — `ping`, `status`, `init`; миграции на существующей базе применяет отдельный бинарь `ticket-migrate`. Команды данных тикетов в режиме D не реализованы: они отвечают `ticket: db: режим D: команда ещё не реализована (часть 2)` и завершаются кодом 1.
 
-**Флаги.** `--db <dsn>`, `--config <path>` и `--as <login>` принимаются и до команды, и после подкоманды `db`; `--env PROD|TEST` принадлежит только `db init`.
+**Флаги.** `--db <dsn>`, `--config <path>` и `--as <login>` принимаются и до команды, и после подкоманды `db`; `--env PROD|TEST` и `--reset` принадлежат только `db init` — `--env` вне `db init` отклоняется строкой `ticket: flag --env is only valid for db init` (код 1), а остальные подкоманды `db` `--reset` игнорируют.
 
-**Значения флагов.** Отсутствующее значение (`ticket db ping --db`) падает с `ticket: flag --db requires a value`; пустое значение (`--db ''` или `--db=`) — с `ticket: flag --db requires a non-empty value`. Оба случая дают код 1 — и до команды, и после подкоманды `db`. Шаблон сообщения общий для всех трёх флагов, поэтому `--config` и `--as` печатают те же две строки со своим именем (`ticket: flag --config requires a non-empty value`, `ticket: flag --as requires a value`). Эти сообщения не локализованы: `TICKET_LANG=ru` печатает их ровно так, как они процитированы здесь.
+**Значения флагов.** Отсутствующее значение (`ticket db ping --db`) падает с `ticket: flag --db requires a value`; пустое значение (`--db ''` или `--db=`) — с `ticket: flag --db requires a non-empty value`. Оба случая дают код 1 — и до команды, и после подкоманды `db`. Шаблон сообщения общий для всех четырёх флагов, поэтому `--config`, `--as` и `--env` печатают те же две строки со своим именем (`ticket: flag --config requires a non-empty value`, `ticket: flag --as requires a value`). Эти сообщения не локализованы: `TICKET_LANG=ru` печатает их ровно так, как они процитированы здесь.
 
-**Повтор флага.** Повтор флага до команды ошибки дубля не даёт — побеждает последнее значение (`ticket --db a --db b db --help` печатает строку использования и выходит с кодом 0). Повтор в аргументах после `db` (`ticket db ping --db a --db b`, `ticket db --db a --db b ping`) и сочетание ведущего флага с хвостовым (`ticket --db a db ping --db b`) падают с `ticket: duplicate flag --db` и кодом 1; `--config` и `--as` используют тот же шаблон (`ticket: duplicate flag --config`, `ticket: duplicate flag --as`), тоже не локализованы.
+**Повтор флага.** Повтор `--db`, `--config`, `--as` или `--env` — ошибка в любой позиции: до команды, после подкоманды `db` или по одному в каждой: `ticket: duplicate flag --db` (тот же шаблон для `--config`, `--as`, `--env`), код 1, не локализовано. В `db init` повтор `--reset` падает с `ticket: duplicate flag --reset` (код 1), а склеенная форма `--reset=<значение>` печатает строку использования и даёт код 1; ни то, ни другое не открывает соединения.
 
-**Справка.** `ticket db --help` и `ticket db <подкоманда> --help` печатают `использование: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]` и выходят с кодом 0, не открывая соединения.
+**Справка.** `ticket db --help` и `ticket db <подкоманда> --help` печатают `использование: ticket db <ping|status|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN] [--reset]` и выходят с кодом 0, не открывая соединения.
 
-**DSN, побеждает первое совпадение:** `--db <dsn>` → ключ `db` в `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`. Default применяется ко всем `db`-командам. `db ping` и `db status` роли-владельца не требуют; `db migrate` и `db init` требуют DSN роли-владельца — роли `ticket_owner` или её члена — из `--db`, ключа `db` в `--config <path>` или `TICKETS_DB_URL`, потому что default `ticket_app` владельцем не является.
+**DSN, побеждает первое совпадение:** `--db <dsn>` → ключ `db` в `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`. Default применяется ко всем `db`-командам и к `ticket-migrate`. `db ping` и `db status` роли-владельца не требуют; `db init` и `ticket-migrate` требуют DSN роли-владельца — роли `ticket_owner` или её члена — из `--db`, ключа `db` в `--config <path>` или `TICKETS_DB_URL`, потому что default `ticket_app` владельцем не является.
 
 **JSON-конфиг** — `--config <path>` или `--config -` (stdin), не более 64 KiB; на Unix файл не должен быть доступен группе и остальным (`0600`; на Windows проверка не выполняется). Любой другой ключ, явный `null`, неверный тип, значение вне диапазона или нераспарсиваемая длительность — ошибка конфигурации. Все пять ключей:
 
@@ -258,12 +258,17 @@ Env-переменной для `max_conns` и `connect_timeout` нет: их з
 ```bash
 ticket db ping
 ticket db status
-ticket db migrate --db 'postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable'
 ticket db init --env TEST
 ticket db init --env PROD --as alice
+ticket db init --reset
+ticket-migrate --db 'postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable'
 ```
 
-**Метка окружения и fail-closed.** `db init` применяет миграции и пишет метку (`TEST` по умолчанию, `--env PROD|TEST`); существующая метка `PROD` без явного `--env` отклоняется с `ticket: db: метка уже PROD; укажите --env PROD или --env TEST явно` (код 1), метка остаётся `PROD`; неверное значение `--env` не открывает соединения. `db migrate` метку не меняет. `db status` печатает состояние метки и версию схемы в stdout, баннер — в stderr, и выходит с кодом 0 во всех пяти состояниях метки: согласованная, расхождение таблицы и параметра, параметр не задан, строки в таблице нет, не задано ничего. `set_by` берётся только из `--as` (по умолчанию `db init`); ключ `as` в `--config` и `TICKETS_AS` на `db init` не влияют.
+**Метка окружения и fail-closed.** `db init` применяет миграции и пишет метку (`TEST` по умолчанию, `--env PROD|TEST`); неверное значение `--env` не открывает соединения. До любых изменений он читает метку: база, помеченная PROD по любому источнику — строка `ticket.env_meta` или параметр `ticket.env_label`, — отклоняется с `ticket: db: база помечена PROD; ticket её не меняет (миграции — ticket-migrate --prod)` (код 1) независимо от `--env` и `--reset`, и ошибка чтения метки — тоже отказ (код 1, с текстом ошибки чтения). `--env PROD` на не-PROD базе разрешён. Существующая схема `ticket` без `--reset` отклоняется с `ticket: db: схема ticket уже есть; укажите --reset, чтобы снести её и инициализировать заново` (код 1); `--reset` сносит только эту схему (`DROP SCHEMA ticket CASCADE`) — кластерная роль `ticket_app` и расширение `pg_trgm` остаются — и инициализирует заново. `db status` печатает состояние метки и версию схемы в stdout, баннер — в stderr, и выходит с кодом 0 во всех пяти состояниях метки: согласованная, расхождение таблицы и параметра, параметр не задан, строки в таблице нет, не задано ничего. `set_by` берётся только из `--as` (по умолчанию `db init`); ключ `as` в `--config` и `TICKETS_AS` на `db init` не влияют.
+
+**Миграции и подписи.** `ticket-migrate [--db <dsn>] [--config <file>] [--prod] [--dry-run] [--help|-h] [--version]` — отдельный бинарь, который применяет встроенные миграции к существующей базе и никогда не пишет метку; флагов `--as`, `--env` и `--reset` у него нет, а повтор или неизвестный флаг отклоняются строками `ticket-migrate: duplicate flag <имя>` / `ticket-migrate: unknown flag <имя>` (код 1). GPG-подписи встроенных миграций проверяются первым шагом — `internal/db/migrations_sig/NNNN_name.sql.asc` поверх `internal/db/migrations/NNNN_name.sql`, любым из двух встроенных доверенных ключей в `internal/db/trusted_keys/` — и отсутствующая или недействительная подпись отклоняет запуск до первого SQL и до открытия соединения (`ticket-migrate: missing signature for migration …` / `ticket-migrate: invalid signature for migration …`, код 1). `db init` проверяет те же подписи до любых изменений базы, после своих read-only проб метки и схемы. База с меткой PROD по любому источнику требует `--prod`, включая `--dry-run`: иначе запуск отказывает строкой `ticket-migrate: base is labelled PROD; pass --prod to apply migrations` (код 1), и ошибка чтения метки — тоже отказ. Успешный запуск печатает `ticket-migrate: applied N migration(s); schema version N`; `--dry-run` ничего не меняет и печатает строку метки, `schema version N` или `no schema`, затем `pending N <имя>`, `signer <отпечаток>` и полный SQL каждой ожидающей миграции, либо `no pending migrations`. Применять SQL вручную через `psql` — аварийный путь без поддержки: он не заполняет `ticket.schema_migrations`, поэтому `ticket-migrate` и `db init` по-прежнему видят старую версию и применяют эти миграции заново, а сохранённая чексумма, отличная от встроенного файла, отклоняется ошибкой `migration N (<имя>): checksum mismatch`.
+
+**Окончания строк.** `.gitattributes` пинит `*.sql text eol=lf` и `*.asc text eol=lf` рядом с `*.go`, `*.md`, `*.tmpl` и `*.txt`, поэтому миграции и их отсоединённые подписи — всегда те LF-байты, которые встраивают и проверяют бинари, независимо от `core.autocrlf` чекаута.
 
 **RLS и ограничения части 1.** Миграция `0003_rls.sql` создаёт роль `ticket_app` (LOGIN, NOSUPERUSER, NOBYPASSRLS, `row_security = on`), выдаёт ей права на схему и включает row-level security на таблицах тикетов; политики читают настройки транзакции `app.user_id` и `app.user_role`, которые задаёт каждая транзакция и сбрасывает пул при возврате соединения. В части 1 `--as` не аутентифицируется — пароль не запрашивается и не проверяется — и используется только как аудиторское поле `set_by` в `db init`.
 
@@ -273,7 +278,7 @@ ticket db init --env PROD --as alice
 
 | Симптом | Причина / что проверить |
 |---------|-------------------------|
-| `ticket: db: миграции требуют DSN владельца ticket_owner` (EN: `ticket: db: migrations require ticket_owner DSN`) | `db migrate` или `db init` запущен с DSN не-владельца, обычно с default `ticket_app`; передайте DSN владельца |
+| `ticket: db: миграции требуют DSN владельца ticket_owner` (EN: `ticket: db: migrations require ticket_owner DSN`) | `db init` или `ticket-migrate` запущен с DSN не-владельца, обычно с default `ticket_app`; передайте DSN владельца |
 | `ticket: db: неверная конфигурация базы данных (проверьте --db/--config, …)` | пароль внутри `--db`, неизвестный ключ JSON, права файла шире `0600`, `max_conns` вне 1..64, нераспарсиваемый `connect_timeout`, параметр `ssl` или сетевой хост без `sslmode=verify-full` |
 | `failed to connect to … tls error: server refused TLS connection` | `sslmode=verify-full` против сервера без TLS; на dev-стенде TLS нет, используйте `sslmode=disable` на loopback |
 | `failed to connect to … FATAL: database "…" does not exist` | DSN называет несуществующую базу; default DSN ожидает `tickets` на `127.0.0.1:55432` |
@@ -281,7 +286,7 @@ ticket db init --env PROD --as alice
 | `db status` показывает расхождение и всё равно выходит с кодом 0 | так и задумано: status сообщает и не падает; ошибку метки CLI отображает как `ticket: db: метка не задана или расхождение (запись запрещена)`, и ни одна подкоманда `ticket db …` части 1 до неё не доходит, потому что ни одна не пишет данные тикетов |
 | `ERROR: tuple concurrently updated (SQLSTATE XX000)` в тестах | два пакета мигрировали одновременно — запускайте тесты БД с `go test -p 1` |
 
-Роли на dev-стенде — `ticket_owner` — суперпользователь стенда, `ticket_app` появляется после первого `db migrate` или `db init`, потому что миграция `0003_rls.sql` создаёт её, если её нет:
+Роли на dev-стенде — `ticket_owner` — суперпользователь стенда, `ticket_app` появляется после первого `ticket-migrate` или `db init`, потому что миграция `0003_rls.sql` создаёт её, если её нет:
 
 ```bash
 podman exec pg_tickets psql -U ticket_owner -d postgres -Atc "select rolname from pg_roles where rolname in ('ticket_owner','ticket_app')"
@@ -291,8 +296,8 @@ podman exec pg_tickets psql -U ticket_owner -d postgres -Atc "select rolname fro
 
 | Имя | Вид |
 |-----|-----|
-| `ticket db ping`, `ticket db status`, `ticket db migrate`, `ticket db init` | команды |
-| `--db`, `--config`, `--as`, `--env` | флаги; `--env` принадлежит `db init` |
+| `ticket db ping`, `ticket db status`, `ticket db init`, `ticket-migrate` | команды |
+| `--db`, `--config`, `--as`, `--env`, `--reset` | флаги `ticket db …`; `--env` и `--reset` принадлежат `db init`; `ticket-migrate` принимает `--db`, `--config`, `--prod`, `--dry-run` |
 | `db`, `db_password`, `as`, `max_conns`, `connect_timeout` | ключи JSON в `--config` |
 | `TICKETS_DB_URL`, `TICKETS_DB_PASSWORD`, `PGPASSWORD`, `TICKETS_AS` | переменные окружения |
 | `TICKETS_TEST_DB_ALLOW`, `TICKETS_TEST_DB_DSN` | переменные окружения тестов БД ([development.md](development.md)) |
