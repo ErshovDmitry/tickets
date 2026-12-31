@@ -82,10 +82,13 @@ func acceptanceInit(t *testing.T, lang domain.Lang) {
 	if got := dbInitQuery(t, owner, "SHOW ticket.env_label"); got != "TEST" {
 		t.Fatalf("new pool parameter = %q, want TEST", got)
 	}
-	acceptanceExpect(t, "init repeat", acceptanceExec(t, env, "db", "init", "--db", owner), initWant("TEST"))
-	acceptanceExpect(t, "init PROD", acceptanceExec(t, env, "db", "init", "--db", owner, "--env", "PROD"), initWant("PROD"))
+	acceptanceExpectError(t, "init repeat", acceptanceExec(t, env, "db", "init", "--db", owner), lang, domain.DBInitNeedsReset(lang)+"\n")
+	acceptanceExpect(t, "init --reset", acceptanceExec(t, env, "db", "init", "--db", owner, "--reset"), initWant("TEST"))
+	acceptanceExpect(t, "init PROD", acceptanceExec(t, env, "db", "init", "--db", owner, "--env", "PROD", "--reset"), initWant("PROD"))
 	acceptanceStatusOK(t, owner, lang, "PROD")
-	acceptanceExpectError(t, "init without --env on PROD", acceptanceExec(t, env, "db", "init", "--db", owner), lang, domain.DBInitProdRequiresEnv(lang)+"\n")
+	for _, args := range [][]string{nil, {"--env", "TEST"}, {"--reset"}} {
+		acceptanceExpectError(t, "init on PROD", acceptanceExec(t, env, append([]string{"db", "init", "--db", owner}, args...)...), lang, domain.DBInitProdRefused(lang)+"\n")
+	}
 	acceptanceStatusOK(t, owner, lang, "PROD")
 	acceptanceExpectError(t, "init --env BAD", acceptanceExec(t, env, "db", "init", "--db", unreachableDSN, "--env", "BAD"), lang, domain.DBEnvInvalid(lang, "BAD")+"\n")
 }

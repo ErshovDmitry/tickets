@@ -65,7 +65,7 @@ func dbInitCleanCase(t *testing.T) {
 	assertInitOK(t, "TEST", "--db", owner)
 	assertStatus(t, owner, domain.LangEN, domain.StateOK, "TEST", "TEST", 3)
 	assertInitLabel(t, owner, "TEST")
-	assertInitOK(t, "TEST", "--db", owner)
+	assertInitOK(t, "TEST", "--db", owner, "--reset")
 	assertInitLabel(t, owner, "TEST")
 	if got := dbInitQuery(t, owner, "SELECT count(*)::text FROM ticket.users"); got != "0" {
 		t.Fatalf("users = %s, want 0", got)
@@ -76,22 +76,22 @@ func dbInitCleanCase(t *testing.T) {
 }
 func dbInitProdCase(t *testing.T) {
 	owner, _, _ := testDB(t)
-	assertInitOK(t, "TEST", "--db", owner)
-	assertInitOK(t, "PROD", "--db", owner, "--env", "PROD")
+	assertInitOK(t, "TEST", "--db", owner, "--reset")
+	assertInitOK(t, "PROD", "--db", owner, "--env", "PROD", "--reset")
 	assertStatus(t, owner, domain.LangEN, domain.StateOK, "PROD", "PROD", 3)
 	assertInitLabel(t, owner, "PROD")
-	code, stdout, stderr := runInit(t, "--db", owner)
-	if code != exitError || stdout != "" || stderr != domain.DBInitProdRequiresEnv(domain.LangEN)+"\n" {
-		t.Fatalf("no --env on PROD: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	for _, args := range [][]string{{"--db", owner}, {"--db", owner, "--env", "TEST"}} {
+		code, stdout, stderr := runInit(t, args...)
+		if code != exitError || stdout != "" || stderr != domain.DBInitProdRefused(domain.LangEN)+"\n" {
+			t.Fatalf("%v on PROD: code=%d stdout=%q stderr=%q", args, code, stdout, stderr)
+		}
+		assertInitLabel(t, owner, "PROD")
 	}
-	assertInitLabel(t, owner, "PROD")
-	assertInitOK(t, "TEST", "--db", owner, "--env", "TEST")
-	assertInitLabel(t, owner, "TEST")
 }
 func dbInitAppCase(t *testing.T) {
 	owner, app, _ := testDB(t)
 	assertInitOK(t, "TEST", "--db", owner)
-	code, stdout, stderr := runInit(t, "--db", app)
+	code, stdout, stderr := runInit(t, "--db", app, "--reset")
 	if code != exitError || stdout != "" || stderr != domain.DBMigrateNeedsOwner(domain.LangEN)+"\n" {
 		t.Fatalf("ticket_app: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
