@@ -103,7 +103,10 @@ func migrate(ctx context.Context, db *DB, fsys fs.FS) (MigrateResult, error) {
 }
 func (d *DB) runMigrations(ctx context.Context, conn *pgxpool.Conn, ms []migration) (MigrateResult, error) {
 	if err := RequireOwner(ctx, conn); err != nil {
-		return MigrateResult{}, err
+		if errors.Is(err, ErrNeedsOwner) {
+			return MigrateResult{}, err
+		}
+		return MigrateResult{}, maskedError(err, d.cfg)
 	}
 	if err := d.bootstrap(ctx, conn); err != nil {
 		return MigrateResult{}, err
