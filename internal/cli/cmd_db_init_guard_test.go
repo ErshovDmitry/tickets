@@ -23,6 +23,13 @@ func TestDBInitGuard(t *testing.T) {
 	t.Run("invalid env opens no connection", initGuardNoConnect)
 	t.Run("apply error fails fast without a database", initGuardApplyErrorFailsFast)
 	t.Run("prod any source", initGuardProdAnySource)
+	t.Run("label read error refuses", initGuardLabelReadErrorRefuses)
+	t.Run("read-only commands work on PROD", initGuardReadOnlyOnProd)
+	t.Run("schema exists without --reset", initGuardSchemaExistsNeedsReset)
+	t.Run("reset recreates schema", initGuardResetRecreatesSchema)
+	t.Run("reset on a fresh base", initGuardResetOnFreshBase)
+	t.Run("env PROD on a non-PROD base is allowed", initGuardEnvProdOnNonProdBase)
+	t.Run("reset flag parsing", initGuardResetFlagParsing)
 	t.Run("set_by comes from the --as flag", initGuardSetBy)
 	t.Run("pools closed after success and refusal", initGuardPoolsClosed)
 	t.Run("banner failure prints no banner", initGuardBannerFailure)
@@ -94,22 +101,6 @@ func initGuardExpectEnvInvalid(t *testing.T, dsn string, args []string, value st
 	if code != exitError || stdout != "" || stderr != want {
 		t.Fatalf("%v: code=%d stdout=%q stderr=%q, want stderr=%q", args, code, stdout, stderr, want)
 	}
-}
-
-func initGuardProdAnySource(t *testing.T) {
-	owner, _, _ := testDB(t)
-	initGuardRunOK(t, owner, nil, enEnv())
-	for _, tc := range []struct{ row, param string }{{"PROD", "TEST"}, {"TEST", "PROD"}, {"PROD", "PROD"}} {
-		initGuardSetParam(t, owner, tc.param)
-		initGuardExec(t, owner, "UPDATE ticket.env_meta SET label = '"+tc.row+"'")
-		initGuardExpectProdRefusal(t, owner)
-		initGuardAssertLabels(t, owner, tc.row, tc.param)
-	}
-	initGuardSetParam(t, owner, "TEST")
-	initGuardExec(t, owner, "UPDATE ticket.env_meta SET label = 'TEST'")
-	initGuardExpectNeedsReset(t, owner)
-	initGuardRunOK(t, owner, []string{"--reset"}, enEnv())
-	initGuardAssertLabels(t, owner, "TEST", "TEST")
 }
 
 func initGuardSetBy(t *testing.T) {

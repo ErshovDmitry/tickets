@@ -72,7 +72,7 @@ func acceptanceMigrate(t *testing.T, lang domain.Lang) {
 
 func acceptanceInit(t *testing.T, lang domain.Lang) {
 	t.Helper()
-	owner, _, _ := testDB(t)
+	owner, app, _ := testDB(t)
 	env := acceptanceLangEnv(lang, false)
 	initWant := func(label string) acceptanceRun {
 		return acceptanceRun{code: exitOK, stdout: domain.DBInitialized(lang, label, acceptanceCLIVersion) + "\n", stderr: domain.DBBanner(lang, domain.StateOK, label, label) + "\n"}
@@ -83,13 +83,22 @@ func acceptanceInit(t *testing.T, lang domain.Lang) {
 		t.Fatalf("new pool parameter = %q, want TEST", got)
 	}
 	acceptanceExpectError(t, "init repeat", acceptanceExec(t, env, "db", "init", "--db", owner), lang, domain.DBInitNeedsReset(lang)+"\n")
+	acceptanceExpectError(t, "init under ticket_app", acceptanceExec(t, env, "db", "init", "--db", app, "--reset"), lang, domain.DBMigrateNeedsOwner(lang)+"\n")
 	acceptanceExpect(t, "init --reset", acceptanceExec(t, env, "db", "init", "--db", owner, "--reset"), initWant("TEST"))
 	acceptanceExpect(t, "init PROD", acceptanceExec(t, env, "db", "init", "--db", owner, "--env", "PROD", "--reset"), initWant("PROD"))
 	acceptanceStatusOK(t, owner, lang, "PROD")
+	acceptanceSQL(t, owner, acceptanceRowSQL("PROD"), acceptanceParamSQL("TEST"))
+	acceptanceExpectError(t, "init on PROD by row", acceptanceExec(t, env, "db", "init", "--db", owner), lang, domain.DBInitProdRefused(lang)+"\n")
+	acceptanceSQL(t, owner, acceptanceRowSQL("TEST"), acceptanceParamSQL("PROD"))
+	acceptanceExpectError(t, "init on PROD by param", acceptanceExec(t, env, "db", "init", "--db", owner), lang, domain.DBInitProdRefused(lang)+"\n")
+	acceptanceSQL(t, owner, acceptanceRowSQL("PROD"), acceptanceParamSQL("PROD"))
 	for _, args := range [][]string{nil, {"--env", "TEST"}, {"--reset"}} {
 		acceptanceExpectError(t, "init on PROD", acceptanceExec(t, env, append([]string{"db", "init", "--db", owner}, args...)...), lang, domain.DBInitProdRefused(lang)+"\n")
 	}
 	acceptanceStatusOK(t, owner, lang, "PROD")
+	prodWant := acceptanceStatusWant(lang, domain.StateOK, "PROD", "PROD")
+	acceptanceExpect(t, "status on PROD", acceptanceExec(t, env, "db", "status", "--db", owner), prodWant)
+	acceptanceExpect(t, "ping on PROD", acceptanceExec(t, env, "db", "ping", "--db", owner), acceptanceRun{code: exitOK, stdout: domain.DBPingOK(lang) + "\n", stderr: prodWant.stderr})
 	acceptanceExpectError(t, "init --env BAD", acceptanceExec(t, env, "db", "init", "--db", unreachableDSN, "--env", "BAD"), lang, domain.DBEnvInvalid(lang, "BAD")+"\n")
 }
 
