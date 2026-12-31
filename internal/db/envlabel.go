@@ -38,6 +38,10 @@ func (s EnvStatus) State() LabelState {
 	return LabelOK
 }
 
+// WHY: the owner decision of 2026-12-31 makes either source sufficient for PROD,
+// so a missing row or a missing parameter can never downgrade a PROD base.
+func (s EnvStatus) IsProd() bool { return s.TableLabel == labelProd || s.ParamLabel == labelProd }
+
 func absentLabelState(s EnvStatus) LabelState {
 	if s.HasRow {
 		return LabelMissingParam

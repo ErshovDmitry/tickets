@@ -102,12 +102,11 @@ func migrate(ctx context.Context, db *DB, fsys fs.FS) (MigrateResult, error) {
 	return db.runMigrations(ctx, conn, migrations)
 }
 func (d *DB) runMigrations(ctx context.Context, conn *pgxpool.Conn, ms []migration) (MigrateResult, error) {
-	var isOwner bool
-	if err := conn.QueryRow(ctx, "SELECT current_user = 'ticket_owner' OR pg_has_role(current_user, 'ticket_owner', 'MEMBER')").Scan(&isOwner); err != nil {
+	if err := RequireOwner(ctx, conn); err != nil {
+		if errors.Is(err, ErrNeedsOwner) {
+			return MigrateResult{}, err
+		}
 		return MigrateResult{}, maskedError(err, d.cfg)
-	}
-	if !isOwner {
-		return MigrateResult{}, ErrNeedsOwner
 	}
 	if err := d.bootstrap(ctx, conn); err != nil {
 		return MigrateResult{}, err
