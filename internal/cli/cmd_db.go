@@ -32,7 +32,7 @@ type dbCommand struct {
 
 var dbCommands = map[string]dbCommand{
 	"ping": {name: "ping", run: runDBPing}, "status": {name: "status", run: runDBStatus},
-	"migrate": {name: "migrate", run: runDBMigrate}, "init": {name: "init", run: runDBInit},
+	"init": {name: "init", run: runDBInit},
 }
 
 func dbReadTimeout(cfg db.Config) time.Duration {
@@ -43,6 +43,18 @@ func dbReadTimeout(cfg db.Config) time.Duration {
 }
 
 func dbHelpRequested(opts dbOpts) bool { return len(opts.subargs) > 0 && isHelpFlag(opts.subargs[0]) }
+
+// WHY: ALTER DATABASE ... SET reaches only sessions opened after the commit, so the label parameter is read on a fresh pool.
+func bannerStatus(ctx context.Context, opts dbOpts) (db.EnvStatus, error) {
+	d, err := db.Open(ctx, opts.cfg)
+	if err != nil {
+		return db.EnvStatus{}, err
+	}
+	defer d.Close()
+	bctx, cancel := context.WithTimeout(ctx, dbReadTimeout(opts.cfg))
+	defer cancel()
+	return db.ReadEnvLabel(bctx, d.Pool())
+}
 
 func emitBanner(lang domain.Lang, stderr io.Writer, status db.EnvStatus) {
 	fmt.Fprintln(stderr, domain.DBBanner(lang, mapDBState(status.State()), status.TableLabel, status.ParamLabel))

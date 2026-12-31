@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 
@@ -15,7 +14,6 @@ func TestAcceptanceCLI(t *testing.T) {
 	work := acceptanceWorkDir(t)
 	en := domain.LangEN
 	t.Run("ping", func(t *testing.T) { acceptancePing(t, en) })
-	t.Run("migrate", func(t *testing.T) { acceptanceMigrate(t, en) })
 	t.Run("init", func(t *testing.T) { acceptanceInit(t, en) })
 	t.Run("status states", func(t *testing.T) { acceptanceStatusStates(t, domain.LangRU) })
 	acceptanceAssertCleanDir(t, work)
@@ -54,20 +52,6 @@ func acceptanceFileMode(t *testing.T, lang domain.Lang) {
 			t.Fatalf("%v: mode D must stay off, got %+v", args, got)
 		}
 	}
-}
-
-func acceptanceMigrate(t *testing.T, lang domain.Lang) {
-	t.Helper()
-	owner, app, _ := testDB(t)
-	env := acceptanceLangEnv(lang, false)
-	want := acceptanceRun{code: exitOK, stdout: domain.DBSchemaVersion(lang, acceptanceCLIVersion) + "\n", stderr: domain.DBBanner(lang, domain.StateLabelNotSet, "", "") + "\n"}
-	acceptanceExpect(t, "migrate", acceptanceExec(t, env, "db", "migrate", "--db", owner), want)
-	acceptanceExpect(t, "migrate repeat", acceptanceExec(t, env, "db", "migrate", "--db", owner), want)
-	rows := dbInitQuery(t, owner, "SELECT count(*)::text FROM ticket.schema_migrations")
-	if rows != strconv.Itoa(acceptanceCLIVersion) {
-		t.Fatalf("schema_migrations rows = %s, want %d", rows, acceptanceCLIVersion)
-	}
-	acceptanceExpectError(t, "migrate under ticket_app", acceptanceExec(t, env, "db", "migrate", "--db", app), lang, domain.DBMigrateNeedsOwner(lang)+"\n")
 }
 
 func acceptanceInit(t *testing.T, lang domain.Lang) {

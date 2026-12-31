@@ -179,8 +179,14 @@ func initGuardRunOK(t *testing.T, dsn string, args []string, env map[string]stri
 
 func initGuardRunMigrate(t *testing.T, dsn string) {
 	t.Helper()
-	if code, _, stderr := runDBCapture([]string{"db", "migrate", "--db", dsn}, enEnv()); code != exitOK {
-		t.Fatalf("migrate: code=%d stderr=%q", code, stderr)
+	ctx := context.Background()
+	d, err := db.Open(ctx, db.Config{DSN: dsn, ConnectTimeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer d.Close()
+	if _, err := db.Migrate(ctx, d); err != nil {
+		t.Fatalf("migrate: %v", err)
 	}
 }
 

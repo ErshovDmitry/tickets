@@ -100,23 +100,6 @@ func TestCliTestDBDSNUserinfo(t *testing.T) {
 	cliTestDBAssertDSN(t, "admin", admin, cliTestDBOwner, cliTestDBFixturePW, sslmode)
 }
 
-func cliTestDBHoldMigrateLock(t *testing.T, dsn string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), cliTestDBTimeout)
-	defer cancel()
-	conn, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		t.Fatalf("test db: lock connect: %v", err)
-	}
-	if _, err := conn.Exec(ctx, cliTestDBLock); err != nil {
-		_ = conn.Close(context.Background())
-		t.Fatalf("test db: lock: %v", err)
-	}
-	done := make(chan struct{})
-	go func() { defer close(done); time.Sleep(3 * time.Second); _ = conn.Close(context.Background()) }()
-	t.Cleanup(func() { <-done })
-}
-
 func cliTestDBAdminExec(ctx context.Context, dsn, sql string) error {
 	cctx, cancel := context.WithTimeout(ctx, cliTestDBTimeout)
 	defer cancel()

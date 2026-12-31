@@ -131,6 +131,3 @@ func DBUsage(lang Lang) string           { return getDict(lang).dbUsage }
 func DBConfigError(lang Lang) string     { return getDict(lang).dbConfigError }
 func DBInitProdRefused(lang Lang) string { return getDict(lang).dbInitProdRefused }
 func DBInitNeedsReset(lang Lang) string  { return getDict(lang).dbInitNeedsReset }
-
-// Deprecated: use DBInitProdRefused; alias removed in wave 05a
-func DBInitProdRequiresEnv(lang Lang) string { return DBInitProdRefused(lang) }
