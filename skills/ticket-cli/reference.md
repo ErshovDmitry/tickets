@@ -1,8 +1,8 @@
 ---
 name: ticket-cli-reference
-version: "1.30"
+version: "1.32"
 created: 2026-09-04
-modified: 2026-12-28
+modified: 2026-12-31
 type: reference
 tags: [ticket, cli, help, reference]
 description: "Verbatim `ticket help` output (RU) — full command reference. The version line is the `ticket version <ver>` placeholder; the verified build is recorded in the `SKILL.md` File History and is always available from `ticket version`."
@@ -152,6 +152,15 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       а старый каталог одним rename становится <config>/ticket/backups/legacy-tickets-<ts> (копия с проверкой и удалением — только если rename сообщил о переносе между дисками);
       одноимённый файл с другими байтами в целевом сторе отменяет весь перенос до первой записи (код 1, старый стор не тронут); совпадающие байты — «уже перенесено»;
       -C/--tickets-dir и $TICKETS_DIR игнорируются: источник и цель — глобальные пути; «переносить нечего» — код 0, повторный запуск ничего не делает
+  ticket db ping
+      режим D: проверка соединения с БД; печатает результат соединения в stdout и баннер окружения в stderr (код 0)
+  ticket db status
+      режим D: печатает состояние метки окружения и версию схемы (код 0 в любом состоянии метки, включая «метка не задана»; баннер — в stderr)
+  ticket db migrate
+      режим D: применить изменения схемы БД (идемпотентно) и напечатать версию схемы; нужен DSN роли-владельца (роль ticket_owner или её член) — из --db, ключа "db" в --config <path> или $TICKETS_DB_URL; default ticket_app не подходит; метку не меняет
+  ticket db init [--env PROD|TEST]
+      режим D: применить изменения схемы БД и записать метку окружения (по умолчанию TEST); нужен тот же DSN роли-владельца, что и для db migrate; существующая метка PROD без явного --env отклоняется (код 1)
+      --db/--config/--as принимаются и перед командой, и после подкоманды; --env только у init
 
 Глобальный флаг (перед командой, все команды):
   -C <путь>, --tickets-dir <путь>
@@ -160,6 +169,12 @@ ticket — тикеты проекта (файлы T-NNNN-<status>.md в <про
       отладочный лог в stderr; TICKET_LOG=<путь> тоже включает лог и отправляет записи в этот файл (файл важнее флага);
       принимается только ДО имени команды; после help/version игнорируется; склеенная форма --verbose=x не распознаётся;
       stdout для записей лога никогда не используется; init игнорирует --verbose (логгер для init не создаётся)
+
+Режим D (база данных, часть 1): `ticket db …` или стор-команда с DSN (--db <dsn>, ключ "db" в --config <path>, $TICKETS_DB_URL) переключают на PostgreSQL; команды вне поверхности стора (version, help, update-check, projects, stores, init, comment --schema) режим D не включают.
+В режиме D файлы тикетов не открываются, не пишутся и не блокируются; стор-команда отвечает «режим D: команда ещё не реализована (часть 2)» и завершается кодом 1.
+DSN (первое совпадение выигрывает): --db <dsn> → ключ "db" в --config <path> → $TICKETS_DB_URL → по умолчанию postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable; пароль внутри --db отклоняется — используйте $TICKETS_DB_PASSWORD, $PGPASSWORD или ключ "db_password" в файле --config с правами 0600; для loopback допустим sslmode=disable, для сетевого хоста обязателен sslmode=verify-full.
+--as <логин>: в части 1 его использует только db init — как аудит-поле set_by метки окружения (значение флага, без флага — "db init"); ключ "as" в --config <path> и $TICKETS_AS на db init не влияют; принципал команд данных появится в части 2+.
+Коды выхода db-команд: 0 — успех (db status даёт 0 в любом состоянии метки); 1 — ошибка конфигурации, соединения, owner-DSN или метки, неизвестная подкоманда и любая стор-команда в режиме D.
 
 Поиск каталога тикетов (первое совпадение выигрывает): -C/--tickets-dir → $TICKETS_DIR → восходящий поиск tickets/ от текущего каталога → реестр проектов (os.UserConfigDir()/ticket/ticket.json). Исключение: init использует <cwd>/tickets без восходящего поиска.
 
