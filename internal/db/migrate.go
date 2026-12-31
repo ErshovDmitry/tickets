@@ -79,6 +79,9 @@ func Migrate(ctx context.Context, db *DB) (MigrateResult, error) {
 	return migrate(ctx, db, embeddedMigrations)
 }
 func migrate(ctx context.Context, db *DB, fsys fs.FS) (MigrateResult, error) {
+	if err := verifyMigrations(); err != nil {
+		return MigrateResult{}, err
+	}
 	if !validDB(db) {
 		return MigrateResult{}, ErrDSNInvalid
 	}

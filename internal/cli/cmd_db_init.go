@@ -29,9 +29,10 @@ var (
 
 // WHY: package-level vars let tests shrink the apply timeout and fail the banner read without changing behaviour.
 var (
-	dbInitTimeout      = 60 * time.Second
-	dbInitBannerFn     = bannerStatus
-	dbInitWriteLabelFn = dbInitWriteLabel
+	dbInitTimeout        = 60 * time.Second
+	dbInitBannerFn       = bannerStatus
+	dbInitWriteLabelFn   = dbInitWriteLabel
+	initVerifyMigrations = db.VerifyMigrations
 )
 
 func runDBInit(ctx context.Context, opts dbOpts) int {
@@ -165,6 +166,10 @@ func dbInitResetSchema(ctx context.Context, d *db.DB, exists, reset bool) error 
 }
 
 func dbInitDropSchema(ctx context.Context, d *db.DB) error {
+	// WHY: --reset destroys data, so an unsigned or foreign migration must refuse before the drop, not after it.
+	if err := initVerifyMigrations(); err != nil {
+		return err
+	}
 	// WHY: a non-owner is refused before the drop, because DROP SCHEMA is not undone by the migrations that would fail right after it.
 	if err := db.RequireOwner(ctx, d.Pool()); err != nil {
 		return err
