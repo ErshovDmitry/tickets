@@ -72,9 +72,10 @@ func TestDBOtherHelpers(t *testing.T) {
 		{DBNoSubcommand, "ticket: db: specify a subcommand (ping|status|migrate|init)", "ticket: db: укажите подкоманду (ping|status|migrate|init)"},
 		{func(l Lang) string { return DBUnknownSubcommand(l, "bogus") }, "ticket: db: unknown subcommand bogus", "ticket: db: неизвестная подкоманда bogus"},
 		{func(l Lang) string { return DBEnvInvalid(l, "BAD") }, "ticket: db: --env must be PROD or TEST, got BAD", "ticket: db: --env должен быть PROD или TEST, получено BAD"},
-		{DBUsage, "usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]", "использование: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]"},
+		{DBUsage, "usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN] [--reset]", "использование: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN] [--reset]"},
 		{DBConfigError, "ticket: db: invalid database configuration (check --db/--config, file permissions 0600, password only in config/env; allowed JSON keys: db, db_password, as, max_conns, connect_timeout)", "ticket: db: неверная конфигурация базы данных (проверьте --db/--config, права файла 0600, пароль только в config/env; допустимые ключи JSON: db, db_password, as, max_conns, connect_timeout)"},
-		{DBInitProdRequiresEnv, "ticket: db: existing label is PROD; pass --env PROD or --env TEST explicitly", "ticket: db: метка уже PROD; укажите --env PROD или --env TEST явно"},
+		{DBInitProdRefused, "ticket: db: base is labelled PROD; ticket does not modify it (use ticket-migrate --prod for migrations)", "ticket: db: база помечена PROD; ticket её не меняет (миграции — ticket-migrate --prod)"},
+		{DBInitNeedsReset, "ticket: db: schema ticket already exists; pass --reset to drop it and initialise from scratch", "ticket: db: схема ticket уже есть; укажите --reset, чтобы снести её и инициализировать заново"},
 	}
 	for i, tc := range cases {
 		if got := tc.call(LangEN); got != tc.en || strings.ContainsFunc(got, dbIsCyrillicRune) {
@@ -97,7 +98,7 @@ func TestDBLangFallback(t *testing.T) {
 		}
 	}
 	zeroArg := []func(Lang) string{DBPingOK, DBLabelNotWritable, DBMigrateNeedsOwner, DBPrincipalMissing}
-	zeroArg = append(zeroArg, DBModeNotImplemented, DBNoSubcommand, DBUsage, DBConfigError, DBInitProdRequiresEnv)
+	zeroArg = append(zeroArg, DBModeNotImplemented, DBNoSubcommand, DBUsage, DBConfigError, DBInitProdRefused, DBInitNeedsReset)
 	for i, fn := range zeroArg {
 		if got, want := fn(xx), fn(LangEN); got != want || got == "" {
 			t.Errorf("zero-arg helper %d fallback = %q, want %q", i, got, want)

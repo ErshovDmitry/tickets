@@ -174,7 +174,8 @@
   "dbPrincipalMissing": "ticket: db: user not found or disabled",
   "dbModeNotImplemented": "ticket: db: mode D: command not yet implemented (part 2)",
   "dbNoSubcommand": "ticket: db: specify a subcommand (ping|status|migrate|init)",
-  "dbUsage": "usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]",
+  "dbUsage": "usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN] [--reset]",
   "dbConfigError": "ticket: db: invalid database configuration (check --db/--config, file permissions 0600, password only in config/env; allowed JSON keys: db, db_password, as, max_conns, connect_timeout)",
-  "dbInitProdRequiresEnv": "ticket: db: existing label is PROD; pass --env PROD or --env TEST explicitly"
+  "dbInitProdRefused": "ticket: db: base is labelled PROD; ticket does not modify it (use ticket-migrate --prod for migrations)",
+  "dbInitNeedsReset": "ticket: db: schema ticket already exists; pass --reset to drop it and initialise from scratch"
 }
