@@ -222,3 +222,77 @@ TICKET_LOCK_TIMEOUT=30s ticket new "Export breaks" -t BUG -p high
 ```
 
 Building the binary and running the test suite: [development.md](development.md).
+
+## Database mode (mode D)
+
+`ticket db …` switches the CLI to PostgreSQL. Part 1 implements four subcommands — `ping`, `status`, `migrate`, `init`. Ticket data commands in mode D are not implemented: they answer `ticket: db: mode D: command not yet implemented (part 2)` and exit 1.
+
+**Flags.** `--db <dsn>`, `--config <path>` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` belongs to `db init` only.
+
+**Flag values.** A missing value (`ticket db ping --db`) fails with `ticket: flag --db requires a value`; an empty value (`--db ''` or `--db=`) fails with `ticket: flag --db requires a non-empty value`. Both exit 1, before the command and after the `db` subcommand alike. The message template is shared by all three flags, so `--config` and `--as` print the same two lines with their own name (`ticket: flag --config requires a non-empty value`, `ticket: flag --as requires a value`). These flag messages are not localized: `TICKET_LANG=ru` prints them exactly as quoted here.
+
+**Repeated flags.** Repeating a flag before the command raises no duplicate-flag error — the last value wins (`ticket --db a --db b db --help` prints the usage line and exits 0). A flag repeated in the arguments after `db` (`ticket db ping --db a --db b`, `ticket db --db a --db b ping`) and a leading flag combined with a trailing one (`ticket --db a db ping --db b`) fail with `ticket: duplicate flag --db` and exit 1; `--config` and `--as` share that template (`ticket: duplicate flag --config`, `ticket: duplicate flag --as`), also not localized.
+
+**Help.** `ticket db --help` and `ticket db <subcommand> --help` print `usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]` and exit 0 without opening a connection.
+
+**DSN, first match wins:** `--db <dsn>` → key `db` in `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`. The default applies to every `db` command. `db ping` and `db status` need no owner role; `db migrate` and `db init` need an owner-role DSN — the role `ticket_owner` or a member of it — from `--db`, key `db` in `--config <path>` or `TICKETS_DB_URL`, because the default `ticket_app` is not an owner.
+
+**JSON config** — `--config <path>` or `--config -` (stdin), at most 64 KiB; on Unix the file must not be readable by group or others (`0600`; the check is skipped on Windows). Any other key, an explicit `null`, a wrong type, an out-of-range value or an unparsable duration is a configuration error. All five keys:
+
+| Key | Type | Range / default |
+|-----|------|-----------------|
+| `db` | string | DSN; empty means not set |
+| `db_password` | string | password; empty means not set |
+| `as` | string | login of the principal |
+| `max_conns` | number | 1..64, default 4 |
+| `connect_timeout` | string | Go duration, e.g. `"5s"`; default 5s |
+
+There is no environment variable for `max_conns` or `connect_timeout`: only these two JSON keys set them.
+
+**Password.** A password inside `--db` is refused. The password comes from key `db_password` → `TICKETS_DB_PASSWORD` → `PGPASSWORD` (first non-empty wins); a password inside the `db` key or inside `TICKETS_DB_URL` is accepted. Secrets are masked as `***` in error lines.
+
+**TLS.** Loopback targets — `127.0.0.1`, `::1`, `localhost`, a `host=` path — accept `sslmode=disable` or `sslmode=verify-full`, and an absent `sslmode` becomes `disable`; any other host requires `sslmode=verify-full`. The `ssl` parameter and a repeated `sslmode` are refused, and the scheme must be `postgres` or `postgresql`.
+
+**When mode D is on.** `ticket db …`, or a store command carrying a DSN (`--db`, key `db` in `--config`, `TICKETS_DB_URL`). A `--config` without key `db` and a bare `--as` do not switch; `version`, `help`, `update-check`, `projects`, `stores`, `init` and `comment --schema` never switch. In mode D no ticket file is opened, written or locked and no tickets directory is needed.
+
+```bash
+ticket db ping
+ticket db status
+ticket db migrate --db 'postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable'
+ticket db init --env TEST
+ticket db init --env PROD --as alice
+```
+
+**Environment label and fail-closed.** `db init` applies the migrations and writes the label (`TEST` by default, `--env PROD|TEST`); an existing `PROD` label without an explicit `--env` is refused with `ticket: db: existing label is PROD; pass --env PROD or --env TEST explicitly` (exit 1) and the label stays `PROD`; an invalid `--env` value opens no connection. `db migrate` never changes the label. `db status` prints the label state and the schema version to stdout, the banner to stderr, and exits 0 in all five label states: consistent, mismatch between table and parameter, parameter not set, no table row, and nothing set at all. `set_by` comes from `--as` only (default `db init`); key `as` in `--config` and `TICKETS_AS` do not affect `db init`.
+
+**RLS and part-1 limits.** Migration `0003_rls.sql` creates the role `ticket_app` (LOGIN, NOSUPERUSER, NOBYPASSRLS, `row_security = on`), grants it the schema and enables row-level security on the ticket tables; the policies read the per-transaction settings `app.user_id` and `app.user_role`, which every transaction sets and the pool resets when a connection returns. In part 1 `--as` is not authenticated — no password is asked for and none is checked — and it is used only as the audit field `set_by` of `db init`.
+
+**Exit codes.** `0` — success (`db status` is 0 in every label state); `1` — configuration, connection, owner-DSN or label error, unknown or missing subcommand, and every store command in mode D.
+
+### Troubleshooting
+
+| Symptom | Cause / check |
+|---------|---------------|
+| `ticket: db: migrations require ticket_owner DSN` (RU: `ticket: db: миграции требуют DSN владельца ticket_owner`) | `db migrate` or `db init` ran with a non-owner DSN, usually the default `ticket_app`; pass an owner DSN |
+| `ticket: db: invalid database configuration (check --db/--config, …)` | password inside `--db`, unknown JSON key, config permissions wider than `0600`, `max_conns` outside 1..64, unparsable `connect_timeout`, the `ssl` parameter, or a network host without `sslmode=verify-full` |
+| `failed to connect to … tls error: server refused TLS connection` | `sslmode=verify-full` against a server without TLS; the dev stand has none, use `sslmode=disable` on loopback |
+| `failed to connect to … FATAL: database "…" does not exist` | the DSN names a database that does not exist; the default DSN expects `tickets` on `127.0.0.1:55432` |
+| wrong password | the dev stand uses `trust` on loopback and ignores passwords; where the server checks them the password comes from `db_password` → `TICKETS_DB_PASSWORD` → `PGPASSWORD` and is masked as `***` in errors |
+| `db status` reports a mismatch and still exits 0 | by design: status reports and does not fail; the CLI maps a label error to `ticket: db: label not set or mismatch (write refused)`, which no `ticket db …` subcommand of part 1 reaches because none of them writes ticket data |
+| `ERROR: tuple concurrently updated (SQLSTATE XX000)` in tests | two packages migrated at once — run the database tests with `go test -p 1` |
+
+Roles on a dev stand — `ticket_owner` is the stand's superuser, `ticket_app` appears after the first `db migrate` or `db init`, because migration `0003_rls.sql` creates it when missing:
+
+```bash
+podman exec pg_tickets psql -U ticket_owner -d postgres -Atc "select rolname from pg_roles where rolname in ('ticket_owner','ticket_app')"
+```
+
+### Names
+
+| Name | Kind |
+|------|------|
+| `ticket db ping`, `ticket db status`, `ticket db migrate`, `ticket db init` | commands |
+| `--db`, `--config`, `--as`, `--env` | flags; `--env` belongs to `db init` |
+| `db`, `db_password`, `as`, `max_conns`, `connect_timeout` | JSON keys of `--config` |
+| `TICKETS_DB_URL`, `TICKETS_DB_PASSWORD`, `PGPASSWORD`, `TICKETS_AS` | environment variables |
+| `TICKETS_TEST_DB_ALLOW`, `TICKETS_TEST_DB_DSN` | environment variables of the database tests ([development.md](development.md)) |

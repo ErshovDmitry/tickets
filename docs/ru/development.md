@@ -216,3 +216,40 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke-windows.ps1
 5. глобальный флаг `-C` / `--tickets-dir` из чужой рабочей директории;
 6. override через переменную окружения `TICKETS_DIR`;
 7. параллельный `new` ×5 — пять уникальных последовательных номеров через OS-лок.
+
+## Окружение PostgreSQL для разработки (MVP-02)
+
+Режим D (база данных, часть 1) разрабатывается против локального стенда PostgreSQL 18 в `~/podman/pg_tickets/`. Это стенд разработки: никогда не направляйте `ticket db …` или тесты БД на боевые данные.
+
+В каталоге лежат:
+
+- `compose.yaml` — описание стенда: образ `docker.io/library/postgres:18`, проброс порта `127.0.0.1:55432:5432`, `PGDATA=/var/lib/postgresql/data/pgdata`, метод аутентификации `trust`;
+- `up.sh` — создаёт или запускает контейнер `pg_tickets` и ждёт `pg_isready`;
+- `down.sh` — останавливает и удаляет контейнер, данные сохраняются;
+- `psql.sh` — `psql` внутри контейнера от `ticket_owner` к базе `tickets`;
+- `reset.sh --yes` — удаляет контейнер и `data/`, затем запускает `up.sh`;
+- `README.md` — собственные заметки стенда;
+- `data/` — кластер на bind-mount (`data/pgdata`).
+
+Аутентификация только для разработки: `trust` на loopback, поэтому любой локальный процесс подключается суперпользователем `ticket_owner` без пароля, а порт опубликован только на `127.0.0.1`. `reset.sh` отказывается удалять `data/` без маркера `data/.ticket-dev-env`, который пишет `up.sh`.
+
+Используются две роли: `ticket_owner` владеет базами и нужен для миграций; `ticket_app` — прикладная роль, создаваемая миграцией `0003_rls.sql` (LOGIN, NOSUPERUSER, NOBYPASSRLS, `row_security = on`), и роль default DSN. Обе есть на стенде:
+
+```bash
+podman exec pg_tickets psql -U ticket_owner -d postgres -Atc "select rolname from pg_roles where rolname in ('ticket_owner','ticket_app')"
+```
+
+Тестам БД нужны стенд и две переменные окружения; без них каждый тест БД скипается:
+
+```bash
+export GOTOOLCHAIN=go1.26.11
+export TICKETS_TEST_DB_ALLOW=1
+export TICKETS_TEST_DB_DSN='postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable'
+go test -p 1 ./internal/db/... ./internal/cli/...
+```
+
+- `TICKETS_TEST_DB_DSN` должен указывать на `127.0.0.1:55432` (`internal/db`) или loopback-хост (`internal/cli`) и нести пользователя-владельца. Тесты сами создают и удаляют базы `tickets_test_<pid>_<n>` через административную базу `postgres`; база, названная в DSN, не изменяется.
+- `-p 1` обязателен: миграция `0003_rls.sql` меняет кластерную роль `ticket_app`, и два пакета, мигрирующих одновременно, падают с `ERROR: tuple concurrently updated (SQLSTATE XX000)`.
+- Поднимите стенд до прогона и не запускайте `up.sh` или `reset.sh` во время работы тестов.
+
+Конфигурация самого режима D: [configuration.md](configuration.md).
