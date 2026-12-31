@@ -108,6 +108,13 @@ jobs:
       - name: Staticcheck
         run: staticcheck ./...
 
+      # WHY: `go test -run` exits 0 when no test matches, so the PASS line is
+      # asserted explicitly; otherwise the signature gate would pass vacuously.
+      - name: Verify embedded migration signatures
+        run: |
+          go test ./internal/db/ -run 'TestEmbeddedMigrationsSigned' -count=1 -v > sig.log 2>&1
+          grep -q -- '--- PASS: TestEmbeddedMigrationsSigned (' sig.log
+
       # markdownlint-cli2 version is pinned: rule behaviour and the config
       # schema (globs/ignores/config) change between releases.
       - name: Set up Node
@@ -134,6 +141,7 @@ jobs:
       # zizmor template-injection: matrix values are interpolated once into a
       # plain env var instead of directly into run-block expressions.
       BIN: ${{ matrix.bin }}
+      MIGRATE_BIN: ${{ matrix.migrate_bin }}
     strategy:
       # Matrix legs (per-OS build/test) must not cancel each other: with
       # fail-fast, one failing OS cancels the legs that have not reported
@@ -144,10 +152,13 @@ jobs:
         include:
           - os: ubuntu-latest
             bin: ticket
+            migrate_bin: ticket-migrate
           - os: windows-latest
             bin: ticket.exe
+            migrate_bin: ticket-migrate.exe
           - os: macos-latest
             bin: ticket
+            migrate_bin: ticket-migrate
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -170,6 +181,7 @@ jobs:
           VER=$(git describe --tags --always 2>/dev/null | sed 's/^v//')
           VER=${VER:-dev}
           go build -ldflags "-X ticket/internal/cli.version=$VER" -o "$BIN" ./cmd/ticket
+          go build -ldflags "-X main.version=$VER" -o "$MIGRATE_BIN" ./cmd/ticket-migrate
 
       # coreutils checksum format (<hash>  <filename>, two spaces) so that
       # `sha256sum -c SHA256SUMS.txt` works on any OS. macOS runners ship no
@@ -189,7 +201,9 @@ jobs:
       - name: Generate SHA256SUMS (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Get-FileHash .\$env:BIN -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $env:BIN`n" } | Out-File -Encoding ascii -NoNewline SHA256SUMS.txt
+        run: |
+          $sums = @($env:BIN, $env:MIGRATE_BIN) | ForEach-Object { "$((Get-FileHash ".\$_" -Algorithm SHA256).Hash.ToLower())  $_`n" }
+          $sums -join '' | Out-File -Encoding ascii -NoNewline SHA256SUMS.txt
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -197,6 +211,15 @@ jobs:
           name: ticket-${{ matrix.os }}
           path: |
             ${{ matrix.bin }}
+            SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Upload migrate artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ticket-migrate-${{ matrix.os }}
+          path: |
+            ${{ matrix.migrate_bin }}
             SHA256SUMS.txt
           if-no-files-found: error
 
