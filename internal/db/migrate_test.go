@@ -3,6 +3,7 @@ package db
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -60,4 +61,18 @@ func FuzzMigrationFilename(f *testing.F) {
 		}
 		_, _ = loadMigrations(fstest.MapFS{"migrations/" + name: {}})
 	})
+}
+func TestMigrationsDirHasNoSignatures(t *testing.T) {
+	entries, err := os.ReadDir("migrations")
+	if err != nil {
+		t.Fatalf("read migrations dir: %v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".asc") {
+			t.Fatalf("signature file %s in migrations/ breaks loadMigrations", entry.Name())
+		}
+	}
+	if _, err := loadMigrations(os.DirFS(".")); err != nil {
+		t.Fatalf("loadMigrations on the real directory: %v", err)
+	}
 }
