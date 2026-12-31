@@ -227,9 +227,13 @@ TICKET_LOCK_TIMEOUT=30s ticket new "Экспорт падает" -t BUG -p high
 
 `ticket db …` переключает CLI на PostgreSQL. В части 1 реализованы четыре подкоманды — `ping`, `status`, `migrate`, `init`. Команды данных тикетов в режиме D не реализованы: они отвечают `ticket: db: режим D: команда ещё не реализована (часть 2)` и завершаются кодом 1.
 
-**Флаги.** `--db <dsn>`, `--config <path>` и `--as <login>` принимаются и до команды, и после подкоманды `db`; повторный флаг падает с `ticket: duplicate flag --db`, пустое значение — с `ticket: flag --db requires a value` (код 1). `--env PROD|TEST` принадлежит только `db init`.
+**Флаги.** `--db <dsn>`, `--config <path>` и `--as <login>` принимаются и до команды, и после подкоманды `db`; `--env PROD|TEST` принадлежит только `db init`.
 
-**Справка.** `ticket db --help` и `ticket db <подкоманда> --help` печатают `usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]` и выходят с кодом 0, не открывая соединения.
+**Значения флагов.** Отсутствующее значение (`ticket db ping --db`) падает с `ticket: flag --db requires a value`; пустое значение (`--db ''` или `--db=`) — с `ticket: flag --db requires a non-empty value`. Оба случая дают код 1 — и до команды, и после подкоманды `db`. Шаблон сообщения общий для всех трёх флагов, поэтому `--config` и `--as` печатают те же две строки со своим именем (`ticket: flag --config requires a non-empty value`, `ticket: flag --as requires a value`). Эти сообщения не локализованы: `TICKET_LANG=ru` печатает их ровно так, как они процитированы здесь.
+
+**Повтор флага.** Повтор флага до команды ошибки дубля не даёт — побеждает последнее значение (`ticket --db a --db b db --help` печатает строку использования и выходит с кодом 0). Повтор в аргументах после `db` (`ticket db ping --db a --db b`, `ticket db --db a --db b ping`) и сочетание ведущего флага с хвостовым (`ticket --db a db ping --db b`) падают с `ticket: duplicate flag --db` и кодом 1; `--config` и `--as` используют тот же шаблон (`ticket: duplicate flag --config`, `ticket: duplicate flag --as`), тоже не локализованы.
+
+**Справка.** `ticket db --help` и `ticket db <подкоманда> --help` печатают `использование: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]` и выходят с кодом 0, не открывая соединения.
 
 **DSN, побеждает первое совпадение:** `--db <dsn>` → ключ `db` в `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`. Default применяется ко всем `db`-командам. `db ping` и `db status` роли-владельца не требуют; `db migrate` и `db init` требуют DSN роли-владельца — роли `ticket_owner` или её члена — из `--db`, ключа `db` в `--config <path>` или `TICKETS_DB_URL`, потому что default `ticket_app` владельцем не является.
 
@@ -265,7 +269,7 @@ ticket db init --env PROD --as alice
 
 **Коды выхода.** `0` — успех (`db status` даёт 0 в любом состоянии метки); `1` — ошибка конфигурации, соединения, DSN владельца или метки, неизвестная или отсутствующая подкоманда и любая стор-команда в режиме D.
 
-### Troubleshooting
+### Устранение неполадок
 
 | Симптом | Причина / что проверить |
 |---------|-------------------------|

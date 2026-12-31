@@ -227,7 +227,11 @@ Building the binary and running the test suite: [development.md](development.md)
 
 `ticket db …` switches the CLI to PostgreSQL. Part 1 implements four subcommands — `ping`, `status`, `migrate`, `init`. Ticket data commands in mode D are not implemented: they answer `ticket: db: mode D: command not yet implemented (part 2)` and exit 1.
 
-**Flags.** `--db <dsn>`, `--config <path>` and `--as <login>` are accepted before the command and after the `db` subcommand; a repeated flag fails with `ticket: duplicate flag --db` and an empty value with `ticket: flag --db requires a value` (exit 1). `--env PROD|TEST` belongs to `db init` only.
+**Flags.** `--db <dsn>`, `--config <path>` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` belongs to `db init` only.
+
+**Flag values.** A missing value (`ticket db ping --db`) fails with `ticket: flag --db requires a value`; an empty value (`--db ''` or `--db=`) fails with `ticket: flag --db requires a non-empty value`. Both exit 1, before the command and after the `db` subcommand alike. The message template is shared by all three flags, so `--config` and `--as` print the same two lines with their own name (`ticket: flag --config requires a non-empty value`, `ticket: flag --as requires a value`). These flag messages are not localized: `TICKET_LANG=ru` prints them exactly as quoted here.
+
+**Repeated flags.** Repeating a flag before the command raises no duplicate-flag error — the last value wins (`ticket --db a --db b db --help` prints the usage line and exits 0). A flag repeated in the arguments after `db` (`ticket db ping --db a --db b`, `ticket db --db a --db b ping`) and a leading flag combined with a trailing one (`ticket --db a db ping --db b`) fail with `ticket: duplicate flag --db` and exit 1; `--config` and `--as` share that template (`ticket: duplicate flag --config`, `ticket: duplicate flag --as`), also not localized.
 
 **Help.** `ticket db --help` and `ticket db <subcommand> --help` print `usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]` and exit 0 without opening a connection.
 
