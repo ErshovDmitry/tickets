@@ -86,7 +86,8 @@ func applyDictDBMessages(d *dict, dj dictJSON) {
 	d.dbNoSubcommand = dj.DbNoSubcommand
 	d.dbUsage = dj.DbUsage
 	d.dbConfigError = dj.DbConfigError
-	d.dbInitProdRequiresEnv = dj.DbInitProdRequiresEnv
+	d.dbInitProdRefused = dj.DbInitProdRefused
+	d.dbInitNeedsReset = dj.DbInitNeedsReset
 }
 
 // WHY: T-0006 — the projection is an explicit field copy split across

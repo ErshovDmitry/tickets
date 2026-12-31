@@ -21,7 +21,8 @@ var (
 	getDBNoSubcommand          = func(dj dictJSON) string { return dj.DbNoSubcommand }
 	getDBUsage                 = func(dj dictJSON) string { return dj.DbUsage }
 	getDBConfigError           = func(dj dictJSON) string { return dj.DbConfigError }
-	getDBInitProdRequiresEnv   = func(dj dictJSON) string { return dj.DbInitProdRequiresEnv }
+	getDBInitProdRefused       = func(dj dictJSON) string { return dj.DbInitProdRefused }
+	getDBInitNeedsReset        = func(dj dictJSON) string { return dj.DbInitNeedsReset }
 )
 
 var dbDictRules = []dictRule{
@@ -43,7 +44,8 @@ var dbDictRules = []dictRule{
 	nonEmpty("dbNoSubcommand", getDBNoSubcommand),
 	nonEmpty("dbUsage", getDBUsage),
 	nonEmpty("dbConfigError", getDBConfigError),
-	nonEmpty("dbInitProdRequiresEnv", getDBInitProdRequiresEnv),
+	nonEmpty("dbInitProdRefused", getDBInitProdRefused),
+	nonEmpty("dbInitNeedsReset", getDBInitNeedsReset),
 	count("dbStatusPlainFmt", "s", 1, getDBStatusPlainFmt),
 	count("dbStatusMismatchFmt", "s", 2, getDBStatusMismatchFmt),
 	count("dbStatusMissingParamFmt", "s", 1, getDBStatusMissingParamFmt),
@@ -63,7 +65,8 @@ var dbDictRules = []dictRule{
 	noPlaceholders("dbNoSubcommand", getDBNoSubcommand),
 	noPlaceholders("dbUsage", getDBUsage),
 	noPlaceholders("dbConfigError", getDBConfigError),
-	noPlaceholders("dbInitProdRequiresEnv", getDBInitProdRequiresEnv),
+	noPlaceholders("dbInitProdRefused", getDBInitProdRefused),
+	noPlaceholders("dbInitNeedsReset", getDBInitNeedsReset),
 }
 
 // WHY: dictionaries load from init(), which runs after every package var
@@ -124,6 +127,10 @@ func DBUnknownSubcommand(lang Lang, sub string) string {
 func DBEnvInvalid(lang Lang, value string) string {
 	return fmt.Sprintf(getDict(lang).dbEnvInvalidFmt, value)
 }
-func DBUsage(lang Lang) string               { return getDict(lang).dbUsage }
-func DBConfigError(lang Lang) string         { return getDict(lang).dbConfigError }
-func DBInitProdRequiresEnv(lang Lang) string { return getDict(lang).dbInitProdRequiresEnv }
+func DBUsage(lang Lang) string           { return getDict(lang).dbUsage }
+func DBConfigError(lang Lang) string     { return getDict(lang).dbConfigError }
+func DBInitProdRefused(lang Lang) string { return getDict(lang).dbInitProdRefused }
+func DBInitNeedsReset(lang Lang) string  { return getDict(lang).dbInitNeedsReset }
+
+// Deprecated: use DBInitProdRefused; alias removed in wave 05a
+func DBInitProdRequiresEnv(lang Lang) string { return DBInitProdRefused(lang) }

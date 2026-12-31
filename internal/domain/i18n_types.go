@@ -256,7 +256,8 @@ type dict struct {
 	dbNoSubcommand          string
 	dbUsage                 string
 	dbConfigError           string
-	dbInitProdRequiresEnv   string
+	dbInitProdRefused       string
+	dbInitNeedsReset        string
 }
 
 // Init error classes returned (wrapped) by loadFromFS and stored by the
