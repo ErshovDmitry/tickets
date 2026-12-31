@@ -222,3 +222,73 @@ TICKET_LOCK_TIMEOUT=30s ticket new "Экспорт падает" -t BUG -p high
 ```
 
 Сборка бинаря и прогон тестов: [development.md](development.md).
+
+## Режим D (база данных)
+
+`ticket db …` переключает CLI на PostgreSQL. В части 1 реализованы четыре подкоманды — `ping`, `status`, `migrate`, `init`. Команды данных тикетов в режиме D не реализованы: они отвечают `ticket: db: режим D: команда ещё не реализована (часть 2)` и завершаются кодом 1.
+
+**Флаги.** `--db <dsn>`, `--config <path>` и `--as <login>` принимаются и до команды, и после подкоманды `db`; повторный флаг падает с `ticket: duplicate flag --db`, пустое значение — с `ticket: flag --db requires a value` (код 1). `--env PROD|TEST` принадлежит только `db init`.
+
+**Справка.** `ticket db --help` и `ticket db <подкоманда> --help` печатают `usage: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]` и выходят с кодом 0, не открывая соединения.
+
+**DSN, побеждает первое совпадение:** `--db <dsn>` → ключ `db` в `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`. Default применяется ко всем `db`-командам. `db ping` и `db status` роли-владельца не требуют; `db migrate` и `db init` требуют DSN роли-владельца — роли `ticket_owner` или её члена — из `--db`, ключа `db` в `--config <path>` или `TICKETS_DB_URL`, потому что default `ticket_app` владельцем не является.
+
+**JSON-конфиг** — `--config <path>` или `--config -` (stdin), не более 64 KiB; на Unix файл не должен быть доступен группе и остальным (`0600`; на Windows проверка не выполняется). Любой другой ключ, явный `null`, неверный тип, значение вне диапазона или нераспарсиваемая длительность — ошибка конфигурации. Все пять ключей:
+
+| Ключ | Тип | Диапазон / default |
+|------|-----|--------------------|
+| `db` | строка | DSN; пусто — не задано |
+| `db_password` | строка | пароль; пусто — не задано |
+| `as` | строка | логин принципала |
+| `max_conns` | число | 1..64, default 4 |
+| `connect_timeout` | строка | длительность Go, например `"5s"`; default 5s |
+
+Env-переменной для `max_conns` и `connect_timeout` нет: их задают только эти два ключа JSON.
+
+**Пароль.** Пароль внутри `--db` запрещён. Пароль берётся из ключа `db_password` → `TICKETS_DB_PASSWORD` → `PGPASSWORD` (побеждает первое непустое); пароль внутри ключа `db` или внутри `TICKETS_DB_URL` допускается. Секреты маскируются как `***` в строках ошибок.
+
+**TLS.** Loopback-цели — `127.0.0.1`, `::1`, `localhost`, путь в `host=` — принимают `sslmode=disable` или `sslmode=verify-full`, отсутствующий `sslmode` превращается в `disable`; любой другой хост требует `sslmode=verify-full`. Параметр `ssl` и повторный `sslmode` отклоняются, схема должна быть `postgres` или `postgresql`.
+
+**Когда включается режим D.** `ticket db …` или стор-команда с DSN (`--db`, ключ `db` в `--config`, `TICKETS_DB_URL`). `--config` без ключа `db` и один `--as` режим D не включают; `version`, `help`, `update-check`, `projects`, `stores`, `init` и `comment --schema` не включают его никогда. В режиме D файлы тикетов не открываются, не пишутся и не блокируются, каталог тикетов не нужен.
+
+```bash
+ticket db ping
+ticket db status
+ticket db migrate --db 'postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable'
+ticket db init --env TEST
+ticket db init --env PROD --as alice
+```
+
+**Метка окружения и fail-closed.** `db init` применяет миграции и пишет метку (`TEST` по умолчанию, `--env PROD|TEST`); существующая метка `PROD` без явного `--env` отклоняется с `ticket: db: метка уже PROD; укажите --env PROD или --env TEST явно` (код 1), метка остаётся `PROD`; неверное значение `--env` не открывает соединения. `db migrate` метку не меняет. `db status` печатает состояние метки и версию схемы в stdout, баннер — в stderr, и выходит с кодом 0 во всех пяти состояниях метки: согласованная, расхождение таблицы и параметра, параметр не задан, строки в таблице нет, не задано ничего. `set_by` берётся только из `--as` (по умолчанию `db init`); ключ `as` в `--config` и `TICKETS_AS` на `db init` не влияют.
+
+**RLS и ограничения части 1.** Миграция `0003_rls.sql` создаёт роль `ticket_app` (LOGIN, NOSUPERUSER, NOBYPASSRLS, `row_security = on`), выдаёт ей права на схему и включает row-level security на таблицах тикетов; политики читают настройки транзакции `app.user_id` и `app.user_role`, которые задаёт каждая транзакция и сбрасывает пул при возврате соединения. В части 1 `--as` не аутентифицируется — пароль не запрашивается и не проверяется — и используется только как аудиторское поле `set_by` в `db init`.
+
+**Коды выхода.** `0` — успех (`db status` даёт 0 в любом состоянии метки); `1` — ошибка конфигурации, соединения, DSN владельца или метки, неизвестная или отсутствующая подкоманда и любая стор-команда в режиме D.
+
+### Troubleshooting
+
+| Симптом | Причина / что проверить |
+|---------|-------------------------|
+| `ticket: db: миграции требуют DSN владельца ticket_owner` (EN: `ticket: db: migrations require ticket_owner DSN`) | `db migrate` или `db init` запущен с DSN не-владельца, обычно с default `ticket_app`; передайте DSN владельца |
+| `ticket: db: неверная конфигурация базы данных (проверьте --db/--config, …)` | пароль внутри `--db`, неизвестный ключ JSON, права файла шире `0600`, `max_conns` вне 1..64, нераспарсиваемый `connect_timeout`, параметр `ssl` или сетевой хост без `sslmode=verify-full` |
+| `failed to connect to … tls error: server refused TLS connection` | `sslmode=verify-full` против сервера без TLS; на dev-стенде TLS нет, используйте `sslmode=disable` на loopback |
+| `failed to connect to … FATAL: database "…" does not exist` | DSN называет несуществующую базу; default DSN ожидает `tickets` на `127.0.0.1:55432` |
+| неверный пароль | dev-стенд использует `trust` на loopback и пароли игнорирует; там, где сервер их проверяет, пароль берётся из `db_password` → `TICKETS_DB_PASSWORD` → `PGPASSWORD` и маскируется как `***` в ошибках |
+| `db status` показывает расхождение и всё равно выходит с кодом 0 | так и задумано: status сообщает и не падает; ошибку метки CLI отображает как `ticket: db: метка не задана или расхождение (запись запрещена)`, и ни одна подкоманда `ticket db …` части 1 до неё не доходит, потому что ни одна не пишет данные тикетов |
+| `ERROR: tuple concurrently updated (SQLSTATE XX000)` в тестах | два пакета мигрировали одновременно — запускайте тесты БД с `go test -p 1` |
+
+Роли на dev-стенде — `ticket_owner` — суперпользователь стенда, `ticket_app` появляется после первого `db migrate` или `db init`, потому что миграция `0003_rls.sql` создаёт её, если её нет:
+
+```bash
+podman exec pg_tickets psql -U ticket_owner -d postgres -Atc "select rolname from pg_roles where rolname in ('ticket_owner','ticket_app')"
+```
+
+### Имена
+
+| Имя | Вид |
+|-----|-----|
+| `ticket db ping`, `ticket db status`, `ticket db migrate`, `ticket db init` | команды |
+| `--db`, `--config`, `--as`, `--env` | флаги; `--env` принадлежит `db init` |
+| `db`, `db_password`, `as`, `max_conns`, `connect_timeout` | ключи JSON в `--config` |
+| `TICKETS_DB_URL`, `TICKETS_DB_PASSWORD`, `PGPASSWORD`, `TICKETS_AS` | переменные окружения |
+| `TICKETS_TEST_DB_ALLOW`, `TICKETS_TEST_DB_DSN` | переменные окружения тестов БД ([development.md](development.md)) |

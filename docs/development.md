@@ -216,3 +216,40 @@ The script runs entirely inside a temp sandbox — the repo and user data are un
 5. global `-C` / `--tickets-dir` flag from a foreign working directory;
 6. `TICKETS_DIR` environment override;
 7. parallel `new` ×5 — five unique sequential numbers via OS lock.
+
+## PostgreSQL dev environment (MVP-02)
+
+Mode D (database mode, part 1) is developed against a local PostgreSQL 18 stand in `~/podman/pg_tickets/`. It is a development stand: never point `ticket db …` or the database tests at production data.
+
+The directory holds:
+
+- `compose.yaml` — the stand definition: image `docker.io/library/postgres:18`, port mapping `127.0.0.1:55432:5432`, `PGDATA=/var/lib/postgresql/data/pgdata`, host auth method `trust`;
+- `up.sh` — creates or starts the container `pg_tickets` and waits for `pg_isready`;
+- `down.sh` — stops and removes the container, keeps the data;
+- `psql.sh` — `psql` inside the container as `ticket_owner` on the database `tickets`;
+- `reset.sh --yes` — removes the container and `data/`, then runs `up.sh`;
+- `README.md` — the stand's own notes;
+- `data/` — the bind-mounted cluster (`data/pgdata`).
+
+Authentication is dev-only: `trust` on loopback, so any local process connects as the superuser `ticket_owner` without a password, and the port is published on `127.0.0.1` only. `reset.sh` refuses to delete `data/` unless the marker `data/.ticket-dev-env` written by `up.sh` is present.
+
+Two roles are used: `ticket_owner` owns the databases and is the role migrations need; `ticket_app` is the application role created by migration `0003_rls.sql` (LOGIN, NOSUPERUSER, NOBYPASSRLS, `row_security = on`) and the role of the default DSN. Both exist on the stand:
+
+```bash
+podman exec pg_tickets psql -U ticket_owner -d postgres -Atc "select rolname from pg_roles where rolname in ('ticket_owner','ticket_app')"
+```
+
+Database tests need the stand and two environment variables; without them every database test skips:
+
+```bash
+export GOTOOLCHAIN=go1.26.11
+export TICKETS_TEST_DB_ALLOW=1
+export TICKETS_TEST_DB_DSN='postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable'
+go test -p 1 ./internal/db/... ./internal/cli/...
+```
+
+- `TICKETS_TEST_DB_DSN` must target `127.0.0.1:55432` (`internal/db`) or a loopback host (`internal/cli`) and carry an owner user. The tests create and drop their own `tickets_test_<pid>_<n>` databases through the `postgres` admin database; the database named in the DSN is not modified.
+- `-p 1` is required: migration `0003_rls.sql` alters the cluster-wide role `ticket_app`, and two packages migrating at the same time fail with `ERROR: tuple concurrently updated (SQLSTATE XX000)`.
+- Start the stand before a run and do not run `up.sh` or `reset.sh` while tests are running.
+
+Mode D configuration itself: [configuration.md](configuration.md).
