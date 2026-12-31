@@ -70,6 +70,11 @@ func runDBMode(cmd, subcmd string, subargs []string, f dbCLIFlags, file *db.File
 		fmt.Fprintln(stderr, domain.DBModeNotImplemented(lang))
 		return exitError
 	}
+	// WHY: owner 2026-12-31: --env labels a database only through db init, so any other subcommand must refuse it before a pool is opened.
+	if f.envSet && subcmd != "init" {
+		fmt.Fprintln(stderr, "ticket: flag --env is only valid for db init")
+		return exitError
+	}
 	if subcmd == "" {
 		fmt.Fprintln(stderr, domain.DBNoSubcommand(lang))
 		return exitError

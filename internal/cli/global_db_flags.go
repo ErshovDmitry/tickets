@@ -9,10 +9,12 @@ type dbCLIFlags struct {
 	db     string
 	config string
 	as     string
+	env    string
+	envSet bool
 }
 
 func newDBCLIFlags(f globalFlags) dbCLIFlags {
-	return dbCLIFlags{db: f.db, config: f.config, as: f.as}
+	return dbCLIFlags{db: f.db, config: f.config, as: f.as, env: f.env, envSet: f.envSet}
 }
 
 func dbFlags(args []string, leading dbCLIFlags) (dbCLIFlags, []string, error) {
@@ -44,7 +46,7 @@ func dbFlags(args []string, leading dbCLIFlags) (dbCLIFlags, []string, error) {
 }
 
 func parseDBFlag(a string) (name, val string, hasEq, ok bool) {
-	for _, n := range []string{"--db", "--config", "--as"} {
+	for _, n := range []string{"--db", "--config", "--as", "--env"} {
 		if a == n {
 			return n, "", false, true
 		}
@@ -55,6 +57,7 @@ func parseDBFlag(a string) (name, val string, hasEq, ok bool) {
 	return "", "", false, false
 }
 
+// WHY: owner 2026-12-31: a duplicate of any of --db/--config/--as/--env is an error everywhere.
 func (f *dbCLIFlags) setFlag(name, val string) error {
 	var dst *string
 	switch name {
@@ -64,10 +67,18 @@ func (f *dbCLIFlags) setFlag(name, val string) error {
 		dst = &f.config
 	case "--as":
 		dst = &f.as
+	case "--env":
+		dst = &f.env
+	default:
+		// WHY: a future caller with a new flag name must fail, not panic on a nil destination.
+		return fmt.Errorf("ticket: unknown flag %s", name)
 	}
 	if *dst != "" {
 		return fmt.Errorf("ticket: duplicate flag %s", name)
 	}
 	*dst = val
+	if name == "--env" {
+		f.envSet = true
+	}
 	return nil
 }

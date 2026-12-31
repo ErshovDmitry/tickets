@@ -56,6 +56,8 @@ type globalFlags struct {
 	db      string
 	config  string
 	as      string
+	env     string
+	envSet  bool
 }
 
 func extractGlobalFlags(args []string) (globalFlags, []string, error) {
@@ -84,20 +86,24 @@ func extractGlobalFlags(args []string) (globalFlags, []string, error) {
 		case strings.HasPrefix(a, "-C") && len(a) > 2:
 			f.dir = a[2:]
 			continue
-		case a == "--db" || a == "--config" || a == "--as":
+		case a == "--db" || a == "--config" || a == "--as" || a == "--env":
 			val, next, err := flagValue(args, i, a)
 			if err != nil {
 				return globalFlags{}, nil, err
 			}
-			f.setDBFlag(a, val)
+			if err := f.setDBFlag(a, val); err != nil {
+				return globalFlags{}, nil, err
+			}
 			i = next
 			continue
-		case strings.HasPrefix(a, "--db=") || strings.HasPrefix(a, "--config=") || strings.HasPrefix(a, "--as="):
+		case strings.HasPrefix(a, "--db=") || strings.HasPrefix(a, "--config=") || strings.HasPrefix(a, "--as=") || strings.HasPrefix(a, "--env="):
 			name, val := splitFlagValue(a)
 			if val == "" {
 				return globalFlags{}, nil, fmt.Errorf("ticket: flag %s requires a non-empty value", name)
 			}
-			f.setDBFlag(name, val)
+			if err := f.setDBFlag(name, val); err != nil {
+				return globalFlags{}, nil, err
+			}
 			continue
 		default:
 			return f, args[i:], nil
@@ -121,15 +127,30 @@ func splitFlagValue(a string) (string, string) {
 	return parts[0], parts[1]
 }
 
-func (f *globalFlags) setDBFlag(name, val string) {
+// WHY: owner 2026-12-31: a duplicate of any of --db/--config/--as/--env is an error everywhere.
+func (f *globalFlags) setDBFlag(name, val string) error {
+	var dst *string
 	switch name {
 	case "--db":
-		f.db = val
+		dst = &f.db
 	case "--config":
-		f.config = val
+		dst = &f.config
 	case "--as":
-		f.as = val
+		dst = &f.as
+	case "--env":
+		dst = &f.env
+	default:
+		// WHY: a future caller with a new flag name must fail, not panic on a nil destination.
+		return fmt.Errorf("ticket: unknown flag %s", name)
 	}
+	if *dst != "" {
+		return fmt.Errorf("ticket: duplicate flag %s", name)
+	}
+	*dst = val
+	if name == "--env" {
+		f.envSet = true
+	}
+	return nil
 }
 
 // domainInitFn and langFromFn are seams for white-box tests: they let the
@@ -162,11 +183,14 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
-	flagDir := flags.dir
-	verbose := flags.verbose
 	cmd := "help"
 	if len(args) > 0 {
 		cmd = args[0]
+	}
+	// WHY: owner 2026-12-31: --env is a db init label, so a non-db command must refuse it before dispatch.
+	if flags.envSet && cmd != "db" {
+		fmt.Fprintln(stderr, "ticket: flag --env is only valid for db init")
+		return exitError
 	}
 	// Version bypass runs before i18n initialisation and language
 	// resolution: `ticket version` must keep working even if the embedded
@@ -202,6 +226,13 @@ func Run(args []string, env map[string]string, stdout, stderr io.Writer) int {
 			return exitOK
 		}
 	}
+	return routeCommand(cmd, args, flags, env, lang, stdout, stderr)
+}
+
+func routeCommand(cmd string, args []string, flags globalFlags, env map[string]string, lang domain.Lang, stdout, stderr io.Writer) int {
+	flagDir := flags.dir
+	verbose := flags.verbose
+	var err error
 	flagsDB := newDBCLIFlags(flags)
 	var file *db.FileConfig
 	if cmd == "db" {

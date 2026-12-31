@@ -97,8 +97,8 @@ func TestDBFlagsTrailing(t *testing.T) {
 		rest    []string
 	}{
 		{"db ping --db", []string{"ping", "--db", "d"}, dbCLIFlags{}, dbCLIFlags{db: "d"}, []string{"ping"}},
-		{"db migrate --config", []string{"migrate", "--config=/etc/t.json"}, dbCLIFlags{}, dbCLIFlags{config: "/etc/t.json"}, []string{"migrate"}},
-		{"db init --as", []string{"init", "--env", "TEST", "--as", "u"}, dbCLIFlags{}, dbCLIFlags{as: "u"}, []string{"init", "--env", "TEST"}},
+		{"db init --config", []string{"init", "--config=/etc/t.json"}, dbCLIFlags{}, dbCLIFlags{config: "/etc/t.json"}, []string{"init"}},
+		{"db init --as", []string{"init", "--env", "TEST", "--as", "u"}, dbCLIFlags{}, dbCLIFlags{as: "u", env: "TEST", envSet: true}, []string{"init"}},
 		{"leading preserved", []string{"ping", "--as=u"}, dbCLIFlags{db: "ld"}, dbCLIFlags{db: "ld", as: "u"}, []string{"ping"}},
 	}
 	for _, tc := range cases {

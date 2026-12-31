@@ -41,13 +41,13 @@ func initGuardNoConnect(t *testing.T) {
 	ln, accepted, stop := initGuardListen(t)
 	dsn := "postgres://ticket_owner@" + ln.Addr().String() + "/tickets?sslmode=disable"
 	for _, tc := range []struct {
-		args  []string
-		value string
+		args []string
+		want string
 	}{
-		{[]string{"--env", "BAD"}, "BAD"},
-		{[]string{"--env="}, ""},
+		{[]string{"--env", "BAD"}, domain.DBEnvInvalid(domain.LangEN, "BAD") + "\n"},
+		{[]string{"--env="}, "ticket: flag --env requires a non-empty value\n"},
 	} {
-		initGuardExpectEnvInvalid(t, dsn, tc.args, tc.value)
+		initGuardExpectStderr(t, dsn, tc.args, tc.want)
 	}
 	stop()
 	if got := accepted.Load(); got != 0 {
@@ -94,10 +94,9 @@ func initGuardApplyErrorFailsFast(t *testing.T) {
 	}
 }
 
-func initGuardExpectEnvInvalid(t *testing.T, dsn string, args []string, value string) {
+func initGuardExpectStderr(t *testing.T, dsn string, args []string, want string) {
 	t.Helper()
 	code, stdout, stderr := runInit(t, append(args, "--db", dsn)...)
-	want := domain.DBEnvInvalid(domain.LangEN, value) + "\n"
 	if code != exitError || stdout != "" || stderr != want {
 		t.Fatalf("%v: code=%d stdout=%q stderr=%q, want stderr=%q", args, code, stdout, stderr, want)
 	}

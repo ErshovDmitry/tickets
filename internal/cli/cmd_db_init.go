@@ -39,7 +39,11 @@ func runDBInit(ctx context.Context, opts dbOpts) int {
 		fmt.Fprintln(opts.stdout, domain.DBUsage(opts.lang))
 		return exitOK
 	}
-	env, ok := dbInitEnvArgs(opts.subargs)
+	env, ok, err := dbInitEnvArgs(opts.subargs, opts.flags)
+	if err != nil {
+		fmt.Fprintln(opts.stderr, err)
+		return exitError
+	}
 	if !ok {
 		fmt.Fprintln(opts.stderr, domain.DBEnvInvalid(opts.lang, env))
 		return exitError
@@ -63,16 +67,23 @@ func dbInitHelp(subargs []string) bool {
 	return slices.ContainsFunc(subargs, isHelpFlag)
 }
 
-func dbInitEnvArgs(subargs []string) (env string, ok bool) {
-	env = dbInitTestLabel
+// WHY: owner 2026-12-31: a duplicate of any of --db/--config/--as/--env is an error everywhere.
+func dbInitEnvArgs(subargs []string, f dbCLIFlags) (env string, ok bool, err error) {
+	env, seen := f.env, f.envSet
 	for i := 0; i < len(subargs); i++ {
 		value, next, found := dbInitEnvAt(subargs, i)
 		if !found {
 			continue
 		}
-		env, i = value, next
+		if seen {
+			return "", false, fmt.Errorf("ticket: duplicate flag %s", dbInitEnvFlag)
+		}
+		env, i, seen = value, next, true
 	}
-	return env, db.ValidLabel(env)
+	if !seen {
+		env = dbInitTestLabel
+	}
+	return env, db.ValidLabel(env), nil
 }
 
 func dbInitEnvAt(subargs []string, i int) (value string, next int, found bool) {

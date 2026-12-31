@@ -21,16 +21,16 @@ func TestDBInit(t *testing.T) {
 }
 func dbInitEnvFlagCase(t *testing.T) {
 	for _, tc := range []struct {
-		args  []string
-		value string
+		args []string
+		want string
 	}{
-		{[]string{"--env", "BAD"}, "BAD"},
-		{[]string{"--env=BAD"}, "BAD"},
-		{[]string{"--env="}, ""},
-		{[]string{"--env"}, ""},
+		{[]string{"--env", "BAD"}, domain.DBEnvInvalid(domain.LangEN, "BAD") + "\n"},
+		{[]string{"--env=BAD"}, domain.DBEnvInvalid(domain.LangEN, "BAD") + "\n"},
+		{[]string{"--env="}, "ticket: flag --env requires a non-empty value\n"},
+		{[]string{"--env"}, domain.DBEnvInvalid(domain.LangEN, "--db") + "\n"},
 	} {
 		code, stdout, stderr := runInit(t, append(tc.args, "--db", unreachableDSN)...)
-		if code != exitError || stdout != "" || stderr != domain.DBEnvInvalid(domain.LangEN, tc.value)+"\n" {
+		if code != exitError || stdout != "" || stderr != tc.want {
 			t.Fatalf("%v: code=%d stdout=%q stderr=%q", tc.args, code, stdout, stderr)
 		}
 	}
