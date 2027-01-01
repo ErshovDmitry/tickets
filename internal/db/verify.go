@@ -56,8 +56,11 @@ func readTrustedKey(name string) (openpgp.EntityList, error) {
 	return entities, nil
 }
 
+// WHY: package-level seam lets tests cover the nil-signer guard that the OpenPGP library never returns.
+var checkDetachedSignature = openpgp.CheckArmoredDetachedSignature
+
 func verifyPair(ring openpgp.EntityList, name string, sql, asc []byte) (string, error) {
-	signer, err := openpgp.CheckArmoredDetachedSignature(ring, bytes.NewReader(sql), bytes.NewReader(asc), nil)
+	signer, err := checkDetachedSignature(ring, bytes.NewReader(sql), bytes.NewReader(asc), nil)
 	if err != nil || signer == nil || signer.PrimaryKey == nil {
 		return "", fmt.Errorf("invalid signature for migration %s", name)
 	}

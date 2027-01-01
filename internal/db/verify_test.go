@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 )
 
 const (
@@ -151,6 +153,27 @@ func TestVerifyRejectsTamperedMigration(t *testing.T) {
 		}
 	}
 	assertMissingSignatureRefused(t)
+}
+
+func TestVerifyPairRejectsNilSigner(t *testing.T) {
+	orig := checkDetachedSignature
+	t.Cleanup(func() { checkDetachedSignature = orig })
+	sql, asc := embeddedPair(t, signedProbeName)
+	ring := embeddedRing(t)
+	for _, tc := range []struct {
+		what   string
+		signer *openpgp.Entity
+	}{
+		{"nil signer", nil},
+		{"signer without primary key", &openpgp.Entity{}},
+	} {
+		checkDetachedSignature = func(openpgp.KeyRing, io.Reader, io.Reader, *packet.Config) (*openpgp.Entity, error) {
+			return tc.signer, nil
+		}
+		if _, err := verifyPair(ring, signedProbeName, sql, asc); err == nil || !strings.Contains(err.Error(), "invalid signature for migration "+signedProbeName) {
+			t.Fatalf("%s: err = %v, want invalid signature for migration %s", tc.what, err, signedProbeName)
+		}
+	}
 }
 
 func TestVerifyRejectsSignerNotInKeyRing(t *testing.T) {

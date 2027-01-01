@@ -1,8 +1,10 @@
 package db
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -62,6 +64,13 @@ func FuzzMigrationFilename(f *testing.F) {
 		_, _ = loadMigrations(fstest.MapFS{"migrations/" + name: {}})
 	})
 }
+
+func TestMigrateRejectsNilDB(t *testing.T) {
+	if _, err := Migrate(context.Background(), nil); !errors.Is(err, ErrDSNInvalid) {
+		t.Fatalf("Migrate(nil db): err = %v, want ErrDSNInvalid", err)
+	}
+}
+
 func TestMigrationsDirHasNoSignatures(t *testing.T) {
 	entries, err := os.ReadDir("migrations")
 	if err != nil {
