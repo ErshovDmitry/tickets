@@ -173,8 +173,9 @@
   "dbMigrateNeedsOwner": "ticket: db: миграции требуют DSN владельца ticket_owner",
   "dbPrincipalMissing": "ticket: db: пользователь не найден или отключён",
   "dbModeNotImplemented": "ticket: db: режим D: команда ещё не реализована (часть 2)",
-  "dbNoSubcommand": "ticket: db: укажите подкоманду (ping|status|migrate|init)",
-  "dbUsage": "использование: ticket db <ping|status|migrate|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN]",
+  "dbNoSubcommand": "ticket: db: укажите подкоманду (ping|status|init)",
+  "dbUsage": "использование: ticket db <ping|status|init> [--db DSN] [--config PATH] [--env PROD|TEST] [--as LOGIN] [--reset]",
   "dbConfigError": "ticket: db: неверная конфигурация базы данных (проверьте --db/--config, права файла 0600, пароль только в config/env; допустимые ключи JSON: db, db_password, as, max_conns, connect_timeout)",
-  "dbInitProdRequiresEnv": "ticket: db: метка уже PROD; укажите --env PROD или --env TEST явно"
+  "dbInitProdRefused": "ticket: db: база помечена PROD; ticket её не меняет (миграции — ticket-migrate --prod)",
+  "dbInitNeedsReset": "ticket: db: схема ticket уже есть; укажите --reset, чтобы снести её и инициализировать заново"
 }

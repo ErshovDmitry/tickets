@@ -11,10 +11,11 @@ func TestDBMessagesValidationRules(t *testing.T) {
 		"dbStatusPlainFmt", "dbStatusMismatchFmt", "dbStatusMissingParamFmt", "dbStatusMissingRowFmt",
 		"dbBannerFmt", "dbSchemaVersionFmt", "dbInitializedFmt", "dbUnknownSubcommandFmt", "dbEnvInvalidFmt",
 		"dbStatusLabelNotSet", "dbPingOK", "dbLabelNotWritable", "dbMigrateNeedsOwner", "dbPrincipalMissing",
-		"dbModeNotImplemented", "dbNoSubcommand", "dbUsage", "dbConfigError", "dbInitProdRequiresEnv",
+		"dbModeNotImplemented", "dbNoSubcommand", "dbUsage", "dbConfigError", "dbInitProdRefused",
+		"dbInitNeedsReset",
 	}
-	if len(dbKeys) != 19 {
-		t.Fatalf("expected 19 db keys, got %d", len(dbKeys))
+	if len(dbKeys) != 20 {
+		t.Fatalf("expected 20 db keys, got %d", len(dbKeys))
 	}
 	for _, key := range dbKeys {
 		t.Run("empty/"+key, func(t *testing.T) {
@@ -71,10 +72,10 @@ func TestDBMessagesDictValid(t *testing.T) {
 func TestDBMessagesRulesOrder(t *testing.T) {
 	const (
 		baseRules = 278
-		wantTotal = baseRules + 39
+		wantTotal = baseRules + 41
 	)
-	if len(dictValidationRules) != wantTotal || len(dbDictRules) != 39 {
-		t.Fatalf("rule counts: total=%d, db=%d; want %d and 39", len(dictValidationRules), len(dbDictRules), wantTotal)
+	if len(dictValidationRules) != wantTotal || len(dbDictRules) != 41 {
+		t.Fatalf("rule counts: total=%d, db=%d; want %d and 41", len(dictValidationRules), len(dbDictRules), wantTotal)
 	}
 	djNames := dictJSONWithFieldNames()
 	probes := []string{"", "plain", "%s", "%s %s", "%s %s %s", "%d", "%d %d", "%v", "%v %v", "%q", "a\nb", "%s\n%v"}
@@ -102,11 +103,11 @@ func TestDBMessagesRulesOrder(t *testing.T) {
 	}
 	for i, r := range dbDictRules {
 		switch {
-		case i < 19:
+		case i < 20:
 			if r.check("") == nil || r.check("plain") != nil {
 				t.Errorf("db rule %d is not nonEmpty", i)
 			}
-		case i < 29:
+		case i < 30:
 			if r.check("") == nil || r.check("plain") == nil {
 				t.Errorf("db rule %d is not count", i)
 			}

@@ -135,6 +135,25 @@ func TestReadEnvLabelParamVariants(t *testing.T) {
 	}
 }
 
+func TestIsProd(t *testing.T) {
+	// WHY: literals, not labelProd/labelTest, so a change of the production constant
+	// cannot drag the expectation along and keep this test green.
+	labels := []string{"PROD", "TEST", "", "prod", "PROD "}
+	for _, table := range labels {
+		for _, param := range labels {
+			for _, hasRow := range []bool{true, false} {
+				for _, hasParam := range []bool{true, false} {
+					status := EnvStatus{TableLabel: table, ParamLabel: param, HasRow: hasRow, HasParam: hasParam}
+					want := table == "PROD" || param == "PROD"
+					if got := status.IsProd(); got != want {
+						t.Fatalf("IsProd(%+v)=%v, want %v", status, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestWriteEnvLabelQuotesIdentifier(t *testing.T) {
 	d, _ := migratedTestDB(t)
 	ctx := testContext(t)

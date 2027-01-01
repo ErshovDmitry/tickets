@@ -16,13 +16,20 @@ import (
 
 const (
 	initGuardBannerErr = "banner reconnect failed"
-	initGuardDenySQL   = `CREATE FUNCTION ticket.env_meta_deny() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'env_meta write denied'; END $$; CREATE TRIGGER env_meta_deny BEFORE INSERT OR UPDATE ON ticket.env_meta FOR EACH ROW EXECUTE FUNCTION ticket.env_meta_deny()`
+	initGuardLabelErr  = "label write denied"
 )
 
 func TestDBInitGuard(t *testing.T) {
 	t.Run("invalid env opens no connection", initGuardNoConnect)
 	t.Run("apply error fails fast without a database", initGuardApplyErrorFailsFast)
-	t.Run("guard reads the table row, not the parameter", initGuardRowNotParam)
+	t.Run("prod any source", initGuardProdAnySource)
+	t.Run("label read error refuses", initGuardLabelReadErrorRefuses)
+	t.Run("read-only commands work on PROD", initGuardReadOnlyOnProd)
+	t.Run("schema exists without --reset", initGuardSchemaExistsNeedsReset)
+	t.Run("reset recreates schema", initGuardResetRecreatesSchema)
+	t.Run("reset on a fresh base", initGuardResetOnFreshBase)
+	t.Run("env PROD on a non-PROD base is allowed", initGuardEnvProdOnNonProdBase)
+	t.Run("reset flag parsing", initGuardResetFlagParsing)
 	t.Run("set_by comes from the --as flag", initGuardSetBy)
 	t.Run("pools closed after success and refusal", initGuardPoolsClosed)
 	t.Run("banner failure prints no banner", initGuardBannerFailure)
@@ -34,13 +41,13 @@ func initGuardNoConnect(t *testing.T) {
 	ln, accepted, stop := initGuardListen(t)
 	dsn := "postgres://ticket_owner@" + ln.Addr().String() + "/tickets?sslmode=disable"
 	for _, tc := range []struct {
-		args  []string
-		value string
+		args []string
+		want string
 	}{
-		{[]string{"--env", "BAD"}, "BAD"},
-		{[]string{"--env="}, ""},
+		{[]string{"--env", "BAD"}, domain.DBEnvInvalid(domain.LangEN, "BAD") + "\n"},
+		{[]string{"--env="}, "ticket: flag --env requires a non-empty value\n"},
 	} {
-		initGuardExpectEnvInvalid(t, dsn, tc.args, tc.value)
+		initGuardExpectStderr(t, dsn, tc.args, tc.want)
 	}
 	stop()
 	if got := accepted.Load(); got != 0 {
@@ -87,36 +94,19 @@ func initGuardApplyErrorFailsFast(t *testing.T) {
 	}
 }
 
-func initGuardExpectEnvInvalid(t *testing.T, dsn string, args []string, value string) {
+func initGuardExpectStderr(t *testing.T, dsn string, args []string, want string) {
 	t.Helper()
 	code, stdout, stderr := runInit(t, append(args, "--db", dsn)...)
-	want := domain.DBEnvInvalid(domain.LangEN, value) + "\n"
 	if code != exitError || stdout != "" || stderr != want {
 		t.Fatalf("%v: code=%d stdout=%q stderr=%q, want stderr=%q", args, code, stdout, stderr, want)
 	}
-}
-
-func initGuardRowNotParam(t *testing.T) {
-	owner, _, _ := testDB(t)
-	initGuardRunOK(t, owner, nil, enEnv())
-	initGuardSetParam(t, owner, "PROD")
-	initGuardRunOK(t, owner, nil, enEnv())
-	initGuardAssertLabels(t, owner, "TEST", "TEST")
-	initGuardRunOK(t, owner, []string{"--env", "PROD"}, enEnv())
-	initGuardSetParam(t, owner, "TEST")
-	initGuardExpectProdRefusal(t, owner)
-	initGuardAssertLabels(t, owner, "PROD", "TEST")
-	initGuardExec(t, owner, "DELETE FROM ticket.env_meta")
-	initGuardSetParam(t, owner, "PROD")
-	initGuardRunOK(t, owner, nil, enEnv())
-	initGuardAssertLabels(t, owner, "TEST", "TEST")
 }
 
 func initGuardSetBy(t *testing.T) {
 	owner, _, _ := testDB(t)
 	initGuardRunOK(t, owner, []string{"--as", "alice"}, enEnv())
 	initGuardAssertSetBy(t, owner, "alice")
-	initGuardRunOK(t, owner, nil, map[string]string{"TICKET_LANG": "en", "TICKETS_AS": "envlogin"})
+	initGuardRunOK(t, owner, []string{"--reset"}, map[string]string{"TICKET_LANG": "en", "TICKETS_AS": "envlogin"})
 	initGuardAssertSetBy(t, owner, "db init")
 }
 
@@ -136,7 +126,7 @@ func initGuardBannerFailure(t *testing.T) {
 	dbInitBannerFn = func(context.Context, dbOpts) (db.EnvStatus, error) {
 		return db.EnvStatus{}, errors.New(initGuardBannerErr)
 	}
-	code, stdout, stderr := runInit(t, "--db", owner)
+	code, stdout, stderr := runInit(t, "--db", owner, "--reset")
 	if code != exitError || stdout != "" || stderr != initGuardBannerErr+"\n" {
 		t.Fatalf("banner failure: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -163,8 +153,11 @@ func initGuardTimeout(t *testing.T) {
 func initGuardLabelWriteFailure(t *testing.T) {
 	owner, _, _ := testDB(t)
 	initGuardRunMigrate(t, owner)
-	initGuardExec(t, owner, initGuardDenySQL)
-	code, stdout, stderr := runInit(t, "--db", owner)
+	t.Cleanup(func() { dbInitWriteLabelFn = dbInitWriteLabel })
+	dbInitWriteLabelFn = func(context.Context, *db.DB, string, string) error {
+		return errors.New(initGuardLabelErr)
+	}
+	code, stdout, stderr := runInit(t, "--db", owner, "--reset")
 	if code != exitError || stdout != "" || stderr == "" {
 		t.Fatalf("label write failure: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -185,17 +178,32 @@ func initGuardRunOK(t *testing.T, dsn string, args []string, env map[string]stri
 
 func initGuardRunMigrate(t *testing.T, dsn string) {
 	t.Helper()
-	if code, _, stderr := runDBCapture([]string{"db", "migrate", "--db", dsn}, enEnv()); code != exitOK {
-		t.Fatalf("migrate: code=%d stderr=%q", code, stderr)
+	ctx := context.Background()
+	d, err := db.Open(ctx, db.Config{DSN: dsn, ConnectTimeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer d.Close()
+	if _, err := db.Migrate(ctx, d); err != nil {
+		t.Fatalf("migrate: %v", err)
 	}
 }
 
 func initGuardExpectProdRefusal(t *testing.T, dsn string) {
 	t.Helper()
 	code, stdout, stderr := runInit(t, "--db", dsn)
-	want := domain.DBInitProdRequiresEnv(domain.LangEN) + "\n"
+	want := domain.DBInitProdRefused(domain.LangEN) + "\n"
 	if code != exitError || stdout != "" || stderr != want {
 		t.Fatalf("PROD guard: code=%d stdout=%q stderr=%q, want stderr=%q", code, stdout, stderr, want)
+	}
+}
+
+func initGuardExpectNeedsReset(t *testing.T, dsn string) {
+	t.Helper()
+	code, stdout, stderr := runInit(t, "--db", dsn)
+	want := domain.DBInitNeedsReset(domain.LangEN) + "\n"
+	if code != exitError || stdout != "" || stderr != want {
+		t.Fatalf("reset guard: code=%d stdout=%q stderr=%q, want stderr=%q", code, stdout, stderr, want)
 	}
 }
 

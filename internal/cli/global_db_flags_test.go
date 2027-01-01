@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -97,8 +99,8 @@ func TestDBFlagsTrailing(t *testing.T) {
 		rest    []string
 	}{
 		{"db ping --db", []string{"ping", "--db", "d"}, dbCLIFlags{}, dbCLIFlags{db: "d"}, []string{"ping"}},
-		{"db migrate --config", []string{"migrate", "--config=/etc/t.json"}, dbCLIFlags{}, dbCLIFlags{config: "/etc/t.json"}, []string{"migrate"}},
-		{"db init --as", []string{"init", "--env", "TEST", "--as", "u"}, dbCLIFlags{}, dbCLIFlags{as: "u"}, []string{"init", "--env", "TEST"}},
+		{"db init --config", []string{"init", "--config=/etc/t.json"}, dbCLIFlags{}, dbCLIFlags{config: "/etc/t.json"}, []string{"init"}},
+		{"db init --as", []string{"init", "--env", "TEST", "--as", "u"}, dbCLIFlags{}, dbCLIFlags{as: "u", env: "TEST", envSet: true}, []string{"init"}},
 		{"leading preserved", []string{"ping", "--as=u"}, dbCLIFlags{db: "ld"}, dbCLIFlags{db: "ld", as: "u"}, []string{"ping"}},
 	}
 	for _, tc := range cases {
@@ -114,6 +116,85 @@ func TestDBFlagsTrailing(t *testing.T) {
 				t.Errorf("rest = %q, want %q", rest, tc.rest)
 			}
 		})
+	}
+}
+
+func dupFlagListen(t *testing.T) (net.Listener, *atomic.Int64, func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	accepted := new(atomic.Int64)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	return ln, accepted, func() { _ = ln.Close(); <-done }
+}
+
+func TestDBDuplicateFlagsAllForms(t *testing.T) {
+	ln, accepted, stop := dupFlagListen(t)
+	defer stop()
+	dsn := "postgres://ticket_owner@" + ln.Addr().String() + "/tickets?sslmode=disable"
+	cfg := writeConfig(t, `{"db":"`+dsn+`"}`, 0o600)
+	env := map[string]string{"TICKET_LANG": "en", "TICKETS_DB_URL": dsn}
+	values := map[string][2]string{
+		"--db":     {dsn, dsn},
+		"--config": {cfg, cfg},
+		"--as":     {"alice", "bob"},
+		"--env":    {"PROD", "TEST"},
+	}
+	for _, flag := range []string{"--db", "--config", "--as", "--env"} {
+		v, sub := values[flag], []string{"db", "ping"}
+		if flag == "--env" {
+			sub = []string{"db", "init"}
+		}
+		forms := []struct {
+			name string
+			args []string
+		}{
+			{"before", []string{flag, v[0], flag, v[1], sub[0], sub[1]}},
+			{"after", []string{sub[0], sub[1], flag, v[0], flag, v[1]}},
+			{"mixed", []string{flag, v[0], sub[0], sub[1], flag, v[1]}},
+		}
+		for _, form := range forms {
+			t.Run(flag+" "+form.name, func(t *testing.T) {
+				code, stdout, stderr := runDBCapture(form.args, env)
+				want := "ticket: duplicate flag " + flag + "\n"
+				if code != exitError || stdout != "" || stderr != want {
+					t.Fatalf("%v: code=%d stdout=%q stderr=%q, want stderr=%q", form.args, code, stdout, stderr, want)
+				}
+			})
+		}
+	}
+	if got := accepted.Load(); got != 0 {
+		t.Fatalf("accepted connections = %d, want 0", got)
+	}
+}
+
+func TestUnknownDBFlagNames(t *testing.T) {
+	var g globalFlags
+	if err := g.setDBFlag("--nope", "x"); err == nil || err.Error() != "ticket: unknown flag --nope" {
+		t.Fatalf("setDBFlag err = %v, want unknown flag error", err)
+	}
+	if g != (globalFlags{}) {
+		t.Fatalf("globalFlags = %+v, want zero", g)
+	}
+	f := dbCLIFlags{}
+	if err := f.setFlag("--nope", "x"); err == nil || err.Error() != "ticket: unknown flag --nope" {
+		t.Fatalf("setFlag err = %v, want unknown flag error", err)
+	}
+	if f != (dbCLIFlags{}) {
+		t.Fatalf("dbCLIFlags = %+v, want zero", f)
 	}
 }
 

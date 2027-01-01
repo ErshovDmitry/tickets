@@ -405,11 +405,16 @@ ticket — project tickets (T-NNNN-<status>.md files in <project>/tickets/).
       mode D: check the database connection; prints the connection result to stdout and the environment banner to stderr (exit 0)
   ticket db status
       mode D: print the environment label state and the schema version (exit 0 in every label state, including "label not set"; the banner goes to stderr)
-  ticket db migrate
-      mode D: apply database schema changes (idempotent) and print the schema version; needs an owner-role DSN (the role ticket_owner or a member of it) from --db, key "db" in --config <path> or $TICKETS_DB_URL — the default ticket_app is not an owner; never changes the label
-  ticket db init [--env PROD|TEST]
-      mode D: apply database schema changes and write the environment label (default TEST); needs the same owner-role DSN as db migrate; an existing PROD label without an explicit --env is refused (exit 1)
+  ticket db init [--env PROD|TEST] [--reset]
+      mode D: apply database schema changes and write the environment label (default TEST); needs an owner-role DSN (the role ticket_owner or a member of it) from --db, key "db" in --config <path> or $TICKETS_DB_URL — the default ticket_app is not an owner;
+      a base labelled PROD by any source (the ticket.env_meta row or the ticket.env_label parameter) is refused before any change (exit 1), and so is a label read error; --env PROD on a non-PROD base is allowed;
+      an existing schema ticket without --reset is refused (exit 1); --reset drops only that schema (DROP SCHEMA ticket CASCADE) and initialises from scratch;
+      the GPG signatures of the built-in migrations are verified before any change to the base (the read-only label and schema probes run first)
       --db/--config/--as are accepted before the command and after the subcommand; --env belongs to init only
+  ticket-migrate [--db <dsn>] [--config <path>] [--prod] [--dry-run]
+      separate binary: applies the built-in database migrations (GPG signatures verified first) and prints "ticket-migrate: applied N migration(s); schema version N";
+      --prod is required on a base labelled PROD — without it the run refuses with "base is labelled PROD; pass --prod to apply migrations" (exit 1);
+      --dry-run changes nothing: it prints the label line, "schema version N" or "no schema", then "pending N <name>", "signer <fingerprint>" and the full SQL of every pending migration, or "no pending migrations"
 
 Global flag (before the command, every command):
   -C <path>, --tickets-dir <path>
@@ -438,12 +443,12 @@ Secrets (passwords, tokens, keys) must NOT be written into tickets.
 
 ## Database mode (part 1)
 
-`ticket db …` switches the CLI to PostgreSQL (mode D). Part 1 implements four subcommands; the ticket data commands under mode D are NOT implemented yet — they answer `ticket: db: mode D: command not yet implemented (part 2)` and exit 1.
+`ticket db …` switches the CLI to PostgreSQL (mode D). Part 1 implements three subcommands; the ticket data commands under mode D are NOT implemented yet — they answer `ticket: db: mode D: command not yet implemented (part 2)` and exit 1.
 
 ```bash
 ticket db ping                                    # connection check, banner to stderr
 ticket db status                                  # label state + schema version
-ticket db migrate --db postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable
+ticket-migrate --db postgres://ticket_owner@127.0.0.1:55432/tickets?sslmode=disable   # migrations on an existing base
 ticket db init --env PROD                         # schema changes + label (--env TEST by default)
 ```
 
@@ -451,7 +456,9 @@ ticket db init --env PROD                         # schema changes + label (--en
 - In mode D no ticket files are opened, written or locked, and no tickets directory is needed.
 - DSN, first match wins: `--db <dsn>` → key `db` in `--config <path>` → `TICKETS_DB_URL` → default `postgres://ticket_app@127.0.0.1:55432/tickets?sslmode=disable`.
 - A password inside `--db` is refused: use `TICKETS_DB_PASSWORD`, `PGPASSWORD` or key `db_password` in a `0600` `--config` file. Loopback accepts `sslmode=disable`; any network host requires `sslmode=verify-full`.
-- `--db`, `--config` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` belongs to `db init` only. `db migrate` and `db init` need an owner-role DSN — the role `ticket_owner` or a member of it — from `--db`, key `db` in `--config <path>` or `TICKETS_DB_URL`; the default `ticket_app` is not an owner. `db ping` and `db status` need neither.
+- `--db`, `--config` and `--as <login>` are accepted before the command and after the `db` subcommand; `--env PROD|TEST` is rejected outside `db init`, and `--reset` takes effect only in `db init` (elsewhere it is ignored). `db init` needs an owner-role DSN — the role `ticket_owner` or a member of it — from `--db`, key `db` in `--config <path>` or `TICKETS_DB_URL`; the default `ticket_app` is not an owner. `db ping` and `db status` need neither.
+- `db init` fails closed before any change: a base labelled PROD by any source (the `ticket.env_meta` row or the `ticket.env_label` parameter) is refused, and so is a label read error (exit 1); `--env PROD` on a non-PROD base is allowed. An existing schema `ticket` is refused without `--reset` (exit 1); `--reset` drops only that schema (`DROP SCHEMA ticket CASCADE`) and initialises from scratch.
+- Migrations on an existing base are applied by the separate binary `ticket-migrate [--db <dsn>] [--config <path>] [--prod] [--dry-run]`: the GPG signatures of the built-in migrations are verified before any SQL, `--prod` is required on a base labelled PROD (otherwise it refuses with `base is labelled PROD; pass --prod to apply migrations`, exit 1), a run prints `ticket-migrate: applied N migration(s); schema version N`, and `--dry-run` changes nothing while printing the label line, `schema version N` or `no schema`, every `pending N <name>` with its `signer <fingerprint>` and full SQL, or `no pending migrations`.
 - In part 1 only `db init` uses `--as` — as the audit field `set_by` of the environment label (the flag value, or `db init` without the flag); key `as` in `--config <path>` and `TICKETS_AS` do not affect `db init`; the principal of the data commands comes with part 2+.
 - Exit codes: `0` — success (`db status` is `0` in every label state, including "label not set"); `1` — configuration, connection, owner-DSN or label error, unknown subcommand, and every store command in mode D.
 

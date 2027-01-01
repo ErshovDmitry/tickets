@@ -28,7 +28,6 @@ func TestDBStatusGuard(t *testing.T) {
 	t.Run("ping reads the label", guardPingReadsLabel)
 	t.Run("pools closed after success", guardPoolsClosed)
 	t.Run("status version read times out", guardStatusVersionTimeout)
-	t.Run("migrate banner read times out", guardMigrateBannerTimeout)
 	t.Run("status leaves cwd untouched", guardStatusNoFiles)
 }
 
@@ -102,19 +101,6 @@ func guardStatusVersionTimeout(t *testing.T) {
 	if code, _, stderr := runDBCapture([]string{"db", "status", "--db", owner}, enEnv()); code != exitOK {
 		t.Fatalf("lock still held: code=%d stderr=%q", code, stderr)
 	}
-}
-
-func guardMigrateBannerTimeout(t *testing.T) {
-	owner, _, _ := testDB(t)
-	migrateAndLabel(t, owner)
-	conn := guardHoldLock(t, owner, guardLockEnvMetaSQL)
-	start := time.Now()
-	code, stdout, stderr := guardRunBounded(t, []string{"db", "migrate", "--config", guardTimeoutConfig(t, owner)}, guardRunLimit)
-	elapsed := time.Since(start)
-	releaseGuardLock(t, conn)
-	assertGuardFailsFast(t, code, stdout, stderr, elapsed)
-	assertGuardOnlyError(t, code, stdout, stderr)
-	assertNoLeak(t, stderr, owner)
 }
 
 func guardStatusNoFiles(t *testing.T) {

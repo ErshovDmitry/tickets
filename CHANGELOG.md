@@ -7,9 +7,22 @@ This file is English-only by design: README.ru.md translates README.md, while a 
 
 ### Added
 
+- `ticket-migrate`: a separate binary that applies the built-in database migrations to an existing base (`--db <dsn>`, `--config <file>`, `--prod`, `--dry-run`) and verifies the GPG signatures of the embedded migrations before any SQL. (T-0051)
+- `ticket db init --reset`: drops the existing schema `ticket` and initialises from scratch; `ticket db init` without `--reset` refuses a base that already has the schema `ticket`. (T-0051)
+
 ### Changed
 
-### Fixed
+- `ticket db init` refuses a base labelled PROD by any source (`ticket.env_meta` row or `ticket.env_label` parameter) before any change, whatever `--env` and `--reset` say, and a label read error is a refusal as well. (T-0051)
+- A repeated `--db`, `--config`, `--as` or `--env` flag is an error. (T-0051)
+- `.gitattributes` sets `text eol=lf` for `*.sql` and `*.asc`. (T-0051)
+
+### Removed
+
+- `ticket db migrate`: apply migrations on an existing base with the separate `ticket-migrate` binary instead. (T-0051)
+
+### Security
+
+- The GPG signatures of the embedded migrations are verified before they are applied; a missing or invalid signature refuses the run. (T-0051)
 
 ## [2.5.0] - 2026-12-29
 

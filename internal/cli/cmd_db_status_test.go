@@ -104,13 +104,12 @@ func TestDBStatusBanner(t *testing.T) {
 	for _, tc := range []struct{ sub, wantOut string }{
 		{"ping", domain.DBPingOK(en) + "\n"},
 		{"status", domain.DBStatusLine(en, domain.StateLabelNotSet, "", "") + "\n" + domain.DBSchemaVersion(en, 0) + "\n"},
-		{"migrate", domain.DBSchemaVersion(en, 3) + "\n"},
 	} {
 		if code, stdout, stderr := runDBCapture([]string{"db", tc.sub, "--db", owner}, enEnv()); code != 0 || stderr != banner || stdout != tc.wantOut {
 			t.Fatalf("%s: code=%d stdout=%q stderr=%q", tc.sub, code, stdout, stderr)
 		}
 	}
-	for _, sub := range []string{"ping", "status", "migrate"} {
+	for _, sub := range []string{"ping", "status"} {
 		if code, stdout, stderr := runDBCapture([]string{"db", sub, "--db", unreachableDSN}, enEnv()); code != 1 || stdout != "" || strings.Contains(stderr, banner) {
 			t.Fatalf("%s unreachable: code=%d stdout=%q stderr=%q", sub, code, stdout, stderr)
 		}

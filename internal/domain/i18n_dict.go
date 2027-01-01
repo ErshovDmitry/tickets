@@ -205,7 +205,8 @@ type dictJSON struct {
 	DbNoSubcommand          string `json:"dbNoSubcommand"`
 	DbUsage                 string `json:"dbUsage"`
 	DbConfigError           string `json:"dbConfigError"`
-	DbInitProdRequiresEnv   string `json:"dbInitProdRequiresEnv"`
+	DbInitProdRefused       string `json:"dbInitProdRefused"`
+	DbInitNeedsReset        string `json:"dbInitNeedsReset"`
 }
 
 // loadDict parses JSON data into a dict, with validation.

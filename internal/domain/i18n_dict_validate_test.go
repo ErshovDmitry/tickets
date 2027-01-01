@@ -27,7 +27,7 @@ func validDict(t *testing.T) dictJSON {
 // pointer into dj. It is the single source of truth for "exactly one field
 // broken" test cases; the reflect test below guards its completeness.
 func stringFieldSetters(dj *dictJSON) map[string]*string {
-	setters := make(map[string]*string, 168)
+	setters := make(map[string]*string, 169)
 	for _, part := range []map[string]*string{
 		stringFieldSettersPart1(dj),
 		stringFieldSettersPart2(dj),
@@ -231,7 +231,8 @@ func stringFieldSettersPart5(dj *dictJSON) map[string]*string {
 		"dbNoSubcommand":          &dj.DbNoSubcommand,
 		"dbUsage":                 &dj.DbUsage,
 		"dbConfigError":           &dj.DbConfigError,
-		"dbInitProdRequiresEnv":   &dj.DbInitProdRequiresEnv,
+		"dbInitProdRefused":       &dj.DbInitProdRefused,
+		"dbInitNeedsReset":        &dj.DbInitNeedsReset,
 	}
 }
 
@@ -266,8 +267,8 @@ func TestValidateDictStringFieldsCovered(t *testing.T) {
 		}
 		*sp = ""
 	}
-	if stringFields != 168 {
-		t.Errorf("dictJSON: expected 168 string fields, got %d", stringFields)
+	if stringFields != 169 {
+		t.Errorf("dictJSON: expected 169 string fields, got %d", stringFields)
 	}
 	if len(setters) != stringFields {
 		t.Errorf("setter table: expected %d entries, got %d", stringFields, len(setters))
@@ -329,8 +330,8 @@ func TestValidateDictHeaders(t *testing.T) {
 // expects the "<jsonKey>: empty" error for it.
 func TestValidateDictEmptyFields(t *testing.T) {
 	probe := stringFieldSetters(&dictJSON{})
-	if len(probe) != 168 {
-		t.Fatalf("setter table: expected 168 entries, got %d", len(probe))
+	if len(probe) != 169 {
+		t.Fatalf("setter table: expected 169 entries, got %d", len(probe))
 	}
 	for key := range probe {
 		t.Run(key, func(t *testing.T) {
@@ -351,8 +352,8 @@ func TestValidateDictEmptyFields(t *testing.T) {
 
 func TestDBDictRulesAppendedAfterBase(t *testing.T) {
 	const baseRules = 278
-	if len(dbDictRules) != 39 || len(dictValidationRules) != baseRules+len(dbDictRules) {
-		t.Fatalf("rules count: dbDictRules=%d, total=%d; want 39 and %d", len(dbDictRules), len(dictValidationRules), baseRules+39)
+	if len(dbDictRules) != 41 || len(dictValidationRules) != baseRules+len(dbDictRules) {
+		t.Fatalf("rules count: dbDictRules=%d, total=%d; want 41 and %d", len(dbDictRules), len(dictValidationRules), baseRules+41)
 	}
 	dj := dictJSONWithFieldNames()
 	newFields := make(map[string]bool, len(dbDictRules))

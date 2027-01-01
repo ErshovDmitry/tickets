@@ -120,6 +120,91 @@ func TestDBCLI_SubcommandSelection(t *testing.T) {
 		expectRun(t, tc.args, map[string]string{"TICKET_LANG": string(tc.lang)}, tc.code, stream, tc.want+"\n")
 	}
 }
+func TestDBEnvFlagValueErrors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--env"}, "ticket: flag --env requires a value\n"},
+		{[]string{"db", "init", "--env"}, "ticket: flag --env requires a value\n"},
+		{[]string{"--env="}, "ticket: flag --env requires a non-empty value\n"},
+		{[]string{"db", "init", "--env="}, "ticket: flag --env requires a non-empty value\n"},
+	} {
+		code, stdout, stderr := runDBCapture(tc.args, enEnv())
+		if code != exitError || stdout != "" || stderr != tc.want {
+			t.Fatalf("%v: code=%d stdout=%q stderr=%q, want stderr=%q", tc.args, code, stdout, stderr, tc.want)
+		}
+	}
+}
+
+func TestDBEnvFlagOnlyForInit(t *testing.T) {
+	ln, accepted, stop := dupFlagListen(t)
+	defer stop()
+	dsn := "postgres://ticket_owner@" + ln.Addr().String() + "/tickets?sslmode=disable"
+	env := map[string]string{"TICKET_LANG": "en", "TICKETS_DB_URL": dsn}
+	want := "ticket: flag --env is only valid for db init\n"
+	for _, args := range [][]string{
+		{"db", "ping", "--env", "PROD"},
+		{"--env", "PROD", "db", "ping"},
+		{"db", "status", "--env", "PROD"},
+		{"db", "--env", "PROD"},
+		{"--env", "PROD", "list"},
+	} {
+		code, stdout, stderr := runDBCapture(args, env)
+		if code != exitError || stdout != "" || stderr != want {
+			t.Fatalf("%v: code=%d stdout=%q stderr=%q, want stderr=%q", args, code, stdout, stderr, want)
+		}
+	}
+	if got := accepted.Load(); got != 0 {
+		t.Fatalf("accepted connections = %d, want 0", got)
+	}
+}
+
+func TestDBSingleFlagsStillWork(t *testing.T) {
+	// WHY: the env DSN must point at a different listener, otherwise a silently dropped --db/--config
+	// would still connect through TICKETS_DB_URL and the regression test would stay green.
+	flagLn, flagAccepted, stopFlag := dupFlagListen(t)
+	defer stopFlag()
+	envLn, envAccepted, stopEnv := dupFlagListen(t)
+	defer stopEnv()
+	flagDSN := "postgres://ticket_owner@" + flagLn.Addr().String() + "/tickets?sslmode=disable"
+	envDSN := "postgres://ticket_owner@" + envLn.Addr().String() + "/tickets?sslmode=disable"
+	cfg := writeConfig(t, `{"db":"`+flagDSN+`"}`, 0o600)
+	env := map[string]string{"TICKET_LANG": "en", "TICKETS_DB_URL": envDSN}
+	for _, tc := range []struct {
+		args   []string
+		envHit bool
+	}{
+		{[]string{"--db", flagDSN, "db", "ping"}, false},
+		{[]string{"db", "ping", "--db", flagDSN}, false},
+		{[]string{"--config", cfg, "db", "ping"}, false},
+		{[]string{"db", "ping", "--config", cfg}, false},
+		{[]string{"--as", "alice", "db", "ping"}, true},
+		{[]string{"db", "ping", "--as", "alice"}, true},
+	} {
+		flagBefore, envBefore := flagAccepted.Load(), envAccepted.Load()
+		code, stdout, stderr := runDBCapture(tc.args, env)
+		if code != exitError || stdout != "" || stderr == "" {
+			t.Fatalf("%v: code=%d stdout=%q stderr=%q", tc.args, code, stdout, stderr)
+		}
+		for _, bad := range []string{"duplicate flag", "requires a", "only valid for db init"} {
+			if strings.Contains(stderr, bad) {
+				t.Fatalf("%v: stderr=%q contains %q", tc.args, stderr, bad)
+			}
+		}
+		flagGot, envGot := flagAccepted.Load()-flagBefore, envAccepted.Load()-envBefore
+		if tc.envHit {
+			if envGot == 0 || flagGot != 0 {
+				t.Fatalf("%v: env=%d flag=%d, want env>0 flag=0", tc.args, envGot, flagGot)
+			}
+			continue
+		}
+		if flagGot == 0 || envGot != 0 {
+			t.Fatalf("%v: flag=%d env=%d, want flag>0 env=0", tc.args, flagGot, envGot)
+		}
+	}
+}
+
 func TestDBErrorTextMapping(t *testing.T) {
 	en := domain.LangEN
 	cfgErr := domain.DBConfigError(en)

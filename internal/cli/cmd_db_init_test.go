@@ -18,19 +18,23 @@ func TestDBInit(t *testing.T) {
 	t.Run("PROD label and downgrade guard", dbInitProdCase)
 	t.Run("ticket_app refused after owner init", dbInitAppCase)
 	t.Run("default dsn needs owner", dbInitDefaultDSNCase)
+	t.Run("leading env flag", dbInitLeadingEnvCase)
+	t.Run("mixed env duplicate", dbInitMixedEnvDuplicateCase)
+	t.Run("env PROD with reset", dbInitEnvResetCase)
+	t.Run("default env label", dbInitDefaultEnvCase)
 }
 func dbInitEnvFlagCase(t *testing.T) {
 	for _, tc := range []struct {
-		args  []string
-		value string
+		args []string
+		want string
 	}{
-		{[]string{"--env", "BAD"}, "BAD"},
-		{[]string{"--env=BAD"}, "BAD"},
-		{[]string{"--env="}, ""},
-		{[]string{"--env"}, ""},
+		{[]string{"--env", "BAD"}, domain.DBEnvInvalid(domain.LangEN, "BAD") + "\n"},
+		{[]string{"--env=BAD"}, domain.DBEnvInvalid(domain.LangEN, "BAD") + "\n"},
+		{[]string{"--env="}, "ticket: flag --env requires a non-empty value\n"},
+		{[]string{"--env"}, domain.DBEnvInvalid(domain.LangEN, "--db") + "\n"},
 	} {
 		code, stdout, stderr := runInit(t, append(tc.args, "--db", unreachableDSN)...)
-		if code != exitError || stdout != "" || stderr != domain.DBEnvInvalid(domain.LangEN, tc.value)+"\n" {
+		if code != exitError || stdout != "" || stderr != tc.want {
 			t.Fatalf("%v: code=%d stdout=%q stderr=%q", tc.args, code, stdout, stderr)
 		}
 	}
@@ -65,7 +69,7 @@ func dbInitCleanCase(t *testing.T) {
 	assertInitOK(t, "TEST", "--db", owner)
 	assertStatus(t, owner, domain.LangEN, domain.StateOK, "TEST", "TEST", 3)
 	assertInitLabel(t, owner, "TEST")
-	assertInitOK(t, "TEST", "--db", owner)
+	assertInitOK(t, "TEST", "--db", owner, "--reset")
 	assertInitLabel(t, owner, "TEST")
 	if got := dbInitQuery(t, owner, "SELECT count(*)::text FROM ticket.users"); got != "0" {
 		t.Fatalf("users = %s, want 0", got)
@@ -76,22 +80,22 @@ func dbInitCleanCase(t *testing.T) {
 }
 func dbInitProdCase(t *testing.T) {
 	owner, _, _ := testDB(t)
-	assertInitOK(t, "TEST", "--db", owner)
-	assertInitOK(t, "PROD", "--db", owner, "--env", "PROD")
+	assertInitOK(t, "TEST", "--db", owner, "--reset")
+	assertInitOK(t, "PROD", "--db", owner, "--env", "PROD", "--reset")
 	assertStatus(t, owner, domain.LangEN, domain.StateOK, "PROD", "PROD", 3)
 	assertInitLabel(t, owner, "PROD")
-	code, stdout, stderr := runInit(t, "--db", owner)
-	if code != exitError || stdout != "" || stderr != domain.DBInitProdRequiresEnv(domain.LangEN)+"\n" {
-		t.Fatalf("no --env on PROD: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	for _, args := range [][]string{{"--db", owner}, {"--db", owner, "--env", "TEST"}} {
+		code, stdout, stderr := runInit(t, args...)
+		if code != exitError || stdout != "" || stderr != domain.DBInitProdRefused(domain.LangEN)+"\n" {
+			t.Fatalf("%v on PROD: code=%d stdout=%q stderr=%q", args, code, stdout, stderr)
+		}
+		assertInitLabel(t, owner, "PROD")
 	}
-	assertInitLabel(t, owner, "PROD")
-	assertInitOK(t, "TEST", "--db", owner, "--env", "TEST")
-	assertInitLabel(t, owner, "TEST")
 }
 func dbInitAppCase(t *testing.T) {
 	owner, app, _ := testDB(t)
 	assertInitOK(t, "TEST", "--db", owner)
-	code, stdout, stderr := runInit(t, "--db", app)
+	code, stdout, stderr := runInit(t, "--db", app, "--reset")
 	if code != exitError || stdout != "" || stderr != domain.DBMigrateNeedsOwner(domain.LangEN)+"\n" {
 		t.Fatalf("ticket_app: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -102,6 +106,36 @@ func dbInitDefaultDSNCase(t *testing.T) {
 	if code != exitError || stdout != "" || stderr != domain.DBMigrateNeedsOwner(domain.LangEN)+"\n" {
 		t.Fatalf("default DSN: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
+}
+func dbInitLeadingEnvCase(t *testing.T) {
+	owner, _, _ := testDB(t)
+	code, stdout, stderr := runDBCapture([]string{"--env", "PROD", "db", "init", "--db", owner}, enEnv())
+	wantOut, wantErr := domain.DBInitialized(domain.LangEN, "PROD", 3)+"\n", domain.DBBanner(domain.LangEN, domain.StateOK, "PROD", "PROD")+"\n"
+	if code != exitOK || stdout != wantOut || stderr != wantErr {
+		t.Fatalf("leading --env PROD: code=%d stdout=%q stderr=%q, want stdout=%q stderr=%q", code, stdout, stderr, wantOut, wantErr)
+	}
+	assertInitLabel(t, owner, "PROD")
+}
+func dbInitMixedEnvDuplicateCase(t *testing.T) {
+	owner, _, _ := testDB(t)
+	code, stdout, stderr := runDBCapture([]string{"--env", "TEST", "db", "init", "--db", owner, "--env", "PROD"}, enEnv())
+	if code != exitError || stdout != "" || stderr != "ticket: duplicate flag --env\n" {
+		t.Fatalf("mixed --env duplicate: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if got := dbInitQuery(t, owner, "SELECT count(*)::text FROM information_schema.schemata WHERE schema_name = 'ticket'"); got != "0" {
+		t.Fatalf("ticket schemas = %s, want 0", got)
+	}
+}
+func dbInitEnvResetCase(t *testing.T) {
+	owner, _, _ := testDB(t)
+	assertInitOK(t, "TEST", "--db", owner)
+	assertInitOK(t, "PROD", "--db", owner, "--env", "PROD", "--reset")
+	assertInitLabel(t, owner, "PROD")
+}
+func dbInitDefaultEnvCase(t *testing.T) {
+	owner, _, _ := testDB(t)
+	assertInitOK(t, "TEST", "--db", owner)
+	assertInitLabel(t, owner, "TEST")
 }
 func runInit(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()

@@ -217,6 +217,26 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke-windows.ps1
 6. override через переменную окружения `TICKETS_DIR`;
 7. параллельный `new` ×5 — пять уникальных последовательных номеров через OS-лок.
 
+## Бинарь `ticket-migrate` и подписи миграций
+
+`ticket-migrate` — второй бинарь репозитория: он применяет встроенные миграции БД к существующей базе (см. [configuration.md](configuration.md)). Собирается и тестируется так же, как `ticket`:
+
+```bash
+go build ./cmd/ticket-migrate
+go test ./cmd/ticket-migrate
+```
+
+У каждой миграции `internal/db/migrations/NNNN_name.sql` есть отсоединённая подпись `internal/db/migrations_sig/NNNN_name.sql.asc`, и оба бинаря отказываются применять миграции (`ticket db init`, `ticket-migrate`), если подпись отсутствует или не проверяется одним из встроенных доверенных ключей в `internal/db/trusted_keys/`; read-only команды `db ping` / `db status` и `--help` / `--version` подписи не проверяют. Нумерация должна оставаться без пропусков, а подпись без своей миграции роняет гейт. Гейт всего этого в CI — `go test ./internal/db -run TestEmbeddedMigrationsSigned`; он читает только встроенные файлы и стенда не требует.
+
+Подписание новой миграции: отсоединённая подпись кладётся в `internal/db/migrations_sig/` под тем же именем файла плюс `.asc`, и проверяется до коммита:
+
+```bash
+gpg --detach-sign --armor --output internal/db/migrations_sig/NNNN_name.sql.asc internal/db/migrations/NNNN_name.sql
+gpg --verify internal/db/migrations_sig/NNNN_name.sql.asc internal/db/migrations/NNNN_name.sql
+```
+
+Ключ подписи должен быть одним из встроенных доверенных ключей; приватные ключи и парольные фразы живут вне репозитория и никогда не коммитятся и не пишутся в документацию. `.gitattributes` пинит `*.sql` и `*.asc` в `text eol=lf`, поэтому подпись всегда делается поверх тех LF-байтов, которые встраивают бинари.
+
 ## Окружение PostgreSQL для разработки (MVP-02)
 
 Режим D (база данных, часть 1) разрабатывается против локального стенда PostgreSQL 18 в `~/podman/pg_tickets/`. Это стенд разработки: никогда не направляйте `ticket db …` или тесты БД на боевые данные.
