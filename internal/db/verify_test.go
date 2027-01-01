@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -198,6 +199,42 @@ func TestVerifyRejectsSignerNotInKeyRing(t *testing.T) {
 	}
 	if foreign == 0 {
 		t.Fatal("no foreign embedded key to prove the ring is not permissive")
+	}
+}
+
+func TestVerifyAcceptsOwnerKeySignature(t *testing.T) {
+	const (
+		fixtureDir  = "testdata/owner_signed"
+		fixtureName = "0004_owner_fixture"
+	)
+	sql, err := os.ReadFile(fixtureDir + "/" + fixtureName + ".sql")
+	if err != nil {
+		t.Fatalf("read fixture sql: %v", err)
+	}
+	asc, err := os.ReadFile(fixtureDir + "/" + fixtureName + ".sql.asc")
+	if err != nil {
+		t.Fatalf("read fixture signature: %v", err)
+	}
+	fp, err := verifyPair(embeddedRing(t), fixtureName, sql, asc)
+	if err != nil {
+		t.Fatalf("verify owner-signed fixture: %v", err)
+	}
+	ownerRing, err := readTrustedKey("owner.asc")
+	if err != nil {
+		t.Fatalf("read owner key: %v", err)
+	}
+	agentRing, err := readTrustedKey("agent.asc")
+	if err != nil {
+		t.Fatalf("read agent key: %v", err)
+	}
+	if !keyRingFingerprints(ownerRing)[fp] {
+		t.Fatal("verified fingerprint is not the owner key")
+	}
+	if keyRingFingerprints(agentRing)[fp] {
+		t.Fatal("verified fingerprint is the agent key, want owner")
+	}
+	if !keyRingFingerprints(embeddedRing(t))[fp] {
+		t.Fatal("verified fingerprint is not in the embedded key ring")
 	}
 }
 
