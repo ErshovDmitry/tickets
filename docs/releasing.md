@@ -1,12 +1,13 @@
 # Releasing
 
-Full runbook for publishing a signed release: creating the GPG-signed annotated tag, building the six platform binaries, signing the checksums, publishing through `gh`, and verifying the published assets. Build targets and flags live in [development.md](development.md); host access and the deploy gate live in the local `DEPLOY.md` on the development PC (an untracked agent file, not part of the repository). This page covers the whole release path.
+Full runbook for publishing a signed release: creating the GPG-signed annotated tag, building the nine platform binaries, signing the checksums, publishing through `gh`, and verifying the published assets. Build targets and flags live in [development.md](development.md); host access and the deploy gate live in the local `DEPLOY.md` on the development PC (an untracked agent file, not part of the repository). This page covers the whole release path.
 
 Commands below use `v2.0.1` as the example version — substitute the version you are releasing. The release GPG key is `6AB4D0E6AA282FC9`, full fingerprint `0CAF1003F44DD0E4990F4EFF6AB4D0E6AA282FC9`.
 
 ## Prerequisites
 
 - The final `origin/main` commit is fixed (the changelog PR is merged) and CI is green on it: Lint, Build (ubuntu/macos/windows), Security audit.
+- The `Verify embedded migration signatures` step of the `Lint` job is green on that commit: every embedded migration carries a valid GPG signature from a trusted key. A red signature gate blocks the release — nothing is published while it fails.
 - `gofmt -l .` is empty, `go vet ./...` and `go test ./...` are clean, and gosec v2.30.0 reports `Issues: 0` (the deploy gate in `DEPLOY.md`).
 - The release GPG key `6AB4D0E6AA282FC9` is present in the local keyring (`gpg --list-keys 6AB4D0E6AA282FC9`).
 - Commits stay SSH-signed with the ai-base key through the TPM2-backed ssh-agent, as configured globally. Do **not** change the global git config for the release: tag signing uses per-command OpenPGP overrides (below), because the global `gpg.format` is `ssh` for commits.
@@ -53,7 +54,7 @@ go version                 # Go >= 1.26, see development.md
 
 ## Build all release assets
 
-Build every target with `CGO_ENABLED=0`, keeping the asset names stable (`ticket-<os>-<arch>`, `.exe` on Windows):
+Build every target with `CGO_ENABLED=0`, keeping the asset names stable (`ticket-<os>-<arch>` and `ticket-migrate-<os>-amd64`, `.exe` on Windows):
 
 ```bash
 for os in linux darwin windows; do
@@ -64,10 +65,15 @@ for os in linux darwin windows; do
       go build -ldflags "-X ticket/internal/cli.version=$VER" \
       -o "dist/ticket-$os-$arch$ext" ./cmd/ticket
   done
+  ext=""
+  [ "$os" = windows ] && ext=".exe"
+  CGO_ENABLED=0 GOOS="$os" GOARCH=amd64 \
+    go build -ldflags "-X main.version=$VER" \
+    -o "dist/ticket-migrate-$os-amd64$ext" ./cmd/ticket-migrate
 done
 ```
 
-The result is six binaries: `ticket-linux-amd64`, `ticket-linux-arm64`, `ticket-darwin-amd64`, `ticket-darwin-arm64`, `ticket-windows-amd64.exe`, `ticket-windows-arm64.exe`. The windows/amd64 release asset is `ticket-windows-amd64.exe` — **not** the dev `dist/ticket.exe` named in the cross-compilation table of [development.md](development.md).
+The result is nine binaries: `ticket-linux-amd64`, `ticket-linux-arm64`, `ticket-darwin-amd64`, `ticket-darwin-arm64`, `ticket-windows-amd64.exe`, `ticket-windows-arm64.exe`, `ticket-migrate-linux-amd64`, `ticket-migrate-darwin-amd64`, `ticket-migrate-windows-amd64.exe`. The windows/amd64 release asset is `ticket-windows-amd64.exe` — **not** the dev `dist/ticket.exe` named in the cross-compilation table of [development.md](development.md). The `ticket-migrate` binaries are built for `amd64` only and are stamped with `-X main.version=$VER`, the package `main` variable that `ticket-migrate --version` prints.
 
 Generate the checksum file and its detached signature next to them:
 
@@ -75,25 +81,29 @@ Generate the checksum file and its detached signature next to them:
 cd dist
 sha256sum ticket-linux-amd64 ticket-linux-arm64 \
   ticket-darwin-amd64 ticket-darwin-arm64 \
-  ticket-windows-amd64.exe ticket-windows-arm64.exe > SHA256SUMS.txt
+  ticket-windows-amd64.exe ticket-windows-arm64.exe \
+  ticket-migrate-linux-amd64 ticket-migrate-darwin-amd64 \
+  ticket-migrate-windows-amd64.exe > SHA256SUMS.txt
 gpg --armor --detach-sign -u 6AB4D0E6AA282FC9 SHA256SUMS.txt
 ```
 
-The signature must be a **detached ASCII-armored** signature (`SHA256SUMS.txt.asc`, starting with `-----BEGIN PGP SIGNATURE-----`) — not a clearsign, which would rewrite the checksum file itself. `-u 6AB4D0E6AA282FC9` pins the signing key. A release therefore carries eight assets: six platform binaries, `SHA256SUMS.txt`, and `SHA256SUMS.txt.asc`.
+The signature must be a **detached ASCII-armored** signature (`SHA256SUMS.txt.asc`, starting with `-----BEGIN PGP SIGNATURE-----`) — not a clearsign, which would rewrite the checksum file itself. `-u 6AB4D0E6AA282FC9` pins the signing key. A release therefore carries eleven assets: `ticket-linux-amd64`, `ticket-linux-arm64`, `ticket-darwin-amd64`, `ticket-darwin-arm64`, `ticket-windows-amd64.exe`, `ticket-windows-arm64.exe`, `ticket-migrate-linux-amd64`, `ticket-migrate-darwin-amd64`, `ticket-migrate-windows-amd64.exe`, `SHA256SUMS.txt`, `SHA256SUMS.txt.asc`.
+
+The per-OS `SHA256SUMS.txt` that CI builds for its build artifacts is a different file: it lists both binaries of that one OS under their bare names (`ticket`, `ticket-migrate`), so checking it inside a single downloaded CI artifact fails on the missing second binary. To check the CI file, put both binaries of that OS into one directory (artifacts `ticket-<os>` and `ticket-migrate-<os>`) or use `sha256sum -c --ignore-missing`; the release `SHA256SUMS.txt` above is the one to verify in a directory holding all release assets, and it is the only checksum file published with the release.
 
 ## Verify locally before publishing
 
-Inspect the build information embedded in each of the six binaries:
+Inspect the build information embedded in each of the nine binaries (`dist/ticket-*` covers both families):
 
 ```bash
-for f in dist/ticket-*; do go version -m "$f" | grep -E 'vcs\.|cli.version'; done
+for f in dist/ticket-*; do go version -m "$f" | grep -E 'vcs\.|cli\.version|main\.version'; done
 ```
 
 Every release binary must report:
 
 - a `build vcs.revision=<commit>` line whose commit equals `git rev-parse HEAD` of the tagged checkout;
 - `build vcs.modified=false`;
-- the `-ldflags` value containing `ticket/internal/cli.version=<version>`.
+- the `-ldflags` value containing `ticket/internal/cli.version=<version>` for `ticket-*`, and `main.version=<version>` for `ticket-migrate-*`.
 
 A module without a `/vN` suffix is recorded by Go as a pseudo-version (for example `v1.2.7-0.<timestamp>-<commit>`), not as the tag name; the authoritative version is the tag plus the `-ldflags` line, not that pseudo-version.
 
@@ -131,12 +141,14 @@ gh release create v2.0.1 --verify-tag --notes-file notes-v2.0.1.md \
   dist/ticket-linux-amd64 dist/ticket-linux-arm64 \
   dist/ticket-darwin-amd64 dist/ticket-darwin-arm64 \
   dist/ticket-windows-amd64.exe dist/ticket-windows-arm64.exe \
+  dist/ticket-migrate-linux-amd64 dist/ticket-migrate-darwin-amd64 \
+  dist/ticket-migrate-windows-amd64.exe \
   dist/SHA256SUMS.txt dist/SHA256SUMS.txt.asc
 ```
 
 `--verify-tag` aborts unless the tag already exists on the remote, which guarantees the release hangs on the pushed GPG-signed annotated tag. Without it, `gh` would silently create a lightweight tag from the default branch when the tag is missing, losing the signature; `--target` only steers that automatic tag creation and has no place in this flow.
 
-Confirm the uploaded set by name — exactly eight assets:
+Confirm the uploaded set by name — exactly eleven assets:
 
 ```bash
 gh release view v2.0.1 --repo ErshovDmitry/tickets --json assets --jq '.assets[].name'
